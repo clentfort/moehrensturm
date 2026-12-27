@@ -208,11 +208,22 @@ function prism(c, x, y, t, L) {
 }
 
 const FX = [carrot, twin, rocket, plasma, arc, prism]
+// A volley shares one animated tile per rank and frame. Clip the tail while
+// leaving the muzzle instead of repainting every spark for every projectile.
+const trails = new Map()
 export function projectile(c, x, y, t, rank, travel) {
-  rank = Math.max(0, Math.min(5, rank | 0))
-  c.save()
-  FX[rank](c, x, y, t, Math.max(0, Math.min(70, travel)), P[rank])
-  c.restore()
+  const frame = Math.floor(t * 24) % 24
+  const key = rank * 24 + frame
+  let tile = trails.get(key)
+  if (!tile) {
+    tile = document.createElement('canvas')
+    tile.width = 80
+    tile.height = 132
+    FX[rank](tile.getContext('2d'), 40, 36, frame / 24, 70, P[rank])
+    trails.set(key, tile)
+  }
+  const height = Math.min(132, 47 + Math.max(0, Math.round(travel)))
+  c.drawImage(tile, 0, 0, 80, height, x - 40, y - 36, 80, height)
 }
 
 export function muzzle(c, x, y, t, rank, age) {

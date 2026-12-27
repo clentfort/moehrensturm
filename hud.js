@@ -7,7 +7,7 @@ const INK = '#271c38',
   GOLD = '#ffce48',
   DEEP = '#120c1c'
 const BIOMES = ['Grünfurt', 'Herbsthain', 'Frostbach', 'Mondmoor']
-const BOSSES = ['König Glibber', 'Schleimbaron', 'Kaiser Matsch', 'Fürst Pampe']
+const BOSSES = ['König Glibber', 'Eisenkönig', 'Käpt’n Knochen', 'Sturmkönig']
 const HEART = [
   '.ooo.ooo.',
   'oRWRoRRRo',
@@ -32,7 +32,33 @@ const FULL = { o: DEEP, R: '#e8283c', W: '#ffb0a8', D: '#a01430' }
 const EMPTY = { o: DEEP, R: '#3d2f55', W: '#4b3b66', D: '#33284a' }
 const clamp = (v) => Math.max(0, Math.min(1, v || 0))
 
+let plate, key
 export function drawHUD(ctx, s, t, top) {
+  // Repaint the patterned backing, hearts and labels only on visible changes.
+  const pct = Math.floor(63 * (s.boss ? s.boss.hp / s.boss.maxHp : s.chapterTime / BOSS_AT))
+  const next = [
+    top,
+    s.power,
+    s.exponent,
+    s.hearts,
+    s.chapter,
+    !!s.boss,
+    pct,
+    Math.floor(t * 8),
+    document.fonts.status,
+  ].join('/')
+  if (next !== key) {
+    if (!plate || plate.height !== top + 65) {
+      plate = document.createElement('canvas')
+      plate.width = 384
+      plate.height = top + 65
+    }
+    paint(plate.getContext('2d'), s, t, top)
+    key = next
+  }
+  ctx.drawImage(plate, 0, 0)
+}
+function paint(ctx, s, t, top) {
   top = Math.round(top)
   const H = top + 65
   const R = (c, x, y, w, h) => {

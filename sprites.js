@@ -551,6 +551,10 @@ export function drawSprite(ctx, kind, x, y, size, t, variant = 0, flash = 0) {
   }
   const left = x - size / 2, top = y - size / 2;
   const white = Math.max(0, Math.min(1, flash)) || 0;
+  if (!white && !ctx.imageSmoothingEnabled) {
+    ctx.drawImage(page, 0, 0, n, n, left, top, size, size);
+    return;
+  }
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   if (white !== 1) ctx.drawImage(page, 0, 0, n, n, left, top, size, size);
