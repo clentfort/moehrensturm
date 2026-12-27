@@ -1,32 +1,53 @@
 <!doctype html>
 <html lang="de">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#211735">
-  <meta name="description" content="Ein Hase, drei Spuren und ein endloser Strom Schleim. Ein Arcade-Spiel für den Browser.">
-  <title>Möhrensturm</title>
-  <link rel="preload" as="font" href="./jersey.woff2" type="font/woff2" crossorigin>
-  <link rel="icon" href="./carrot.svg">
-  <link rel="stylesheet" href="./style.css">
-</head>
-<body>
-  <main id="frame" data-mode="title">
-    <canvas id="game" aria-label="Möhrensturm. Auf eine Spur tippen oder ziehen. Automatisches Feuer. Am Boss schnell tippen." role="img"></canvas>
-    <h1 aria-label="Möhrensturm"><canvas id="logo" width="124" height="59"></canvas></h1>
-    <button id="pause" class="square" aria-label="Pause"><svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zm6 0h4v12H9z"/></svg></button>
-    <button id="sound" class="square" aria-label="Ton" aria-pressed="true"><svg viewBox="0 0 16 16"><path d="M1 6h3V5h1V4h1V3h1V2h2v12H7v-1H6v-1H5v-1H4v-1H1z"/><path class="on" d="M10 6h2v4h-2zm2-3h2v2h-2zm2 2h2v6h-2zm-2 6h2v2h-2z"/><path class="off" d="M10 5h2v2h-2zm4 0h2v2h-2zm-2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2z"/></svg></button>
-    <div id="card">
-      <h2></h2>
-      <div id="stats"></div>
-      <div id="instructions"></div>
-      <small id="save"></small>
-    </div>
-    <div id="action">
-      <button id="start"><svg viewBox="0 0 12 14"><path d="M0 0h2v1h2v1h2v2h2v1h2v1h2v2h-2v1H8v1H6v2H4v1H2v1H0z"/></svg><span>Los geht’s</span></button>
-      <div id="caption">Tippen oder ziehen zum Steuern</div>
-    </div>
-  </main>
-  <script type="module" src="./main.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="theme-color" content="#211735" />
+    <meta
+      name="description"
+      content="Ein Hase, drei Spuren und ein endloser Strom Schleim. Ein Arcade-Spiel für den Browser."
+    />
+    <title>Möhrensturm</title>
+    <link rel="preload" as="font" href="./jersey.woff2" type="font/woff2" crossorigin />
+    <link rel="icon" href="./carrot.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="frame" data-mode="title">
+      <canvas
+        id="game"
+        aria-label="Möhrensturm. Auf eine Spur tippen oder ziehen. Automatisches Feuer. Am Boss schnell tippen."
+        role="img"
+      ></canvas>
+      <h1 aria-label="Möhrensturm"><canvas id="logo" width="124" height="59"></canvas></h1>
+      <button id="pause" class="square" aria-label="Pause">
+        <svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zm6 0h4v12H9z" /></svg>
+      </button>
+      <button id="sound" class="square" aria-label="Ton" aria-pressed="true">
+        <svg viewBox="0 0 16 16">
+          <path d="M1 6h3V5h1V4h1V3h1V2h2v12H7v-1H6v-1H5v-1H4v-1H1z" />
+          <path class="on" d="M10 6h2v4h-2zm2-3h2v2h-2zm2 2h2v6h-2zm-2 6h2v2h-2z" />
+          <path class="off" d="M10 5h2v2h-2zm4 0h2v2h-2zm-2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2z" />
+        </svg>
+      </button>
+      <div id="card">
+        <h2></h2>
+        <div id="stats"></div>
+        <div id="instructions"></div>
+        <small id="save"></small>
+      </div>
+      <div id="action">
+        <button id="start">
+          <svg viewBox="0 0 12 14"><path d="M0 0h2v1h2v1h2v2h2v1h2v1h2v2h-2v1H8v1H6v2H4v1H2v1H0z" /></svg
+          ><span>Los geht’s</span>
+        </button>
+        <div id="caption">Tippen oder ziehen zum Steuern</div>
+      </div>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
 </html>

@@ -7,7 +7,6 @@ const GATE_TRAVEL = 3.6;
 const GATE_PERIOD = 6;
 const TURN_DURATION = 1.5;
 const SURVIVAL_AT = 180;
-const MAX_POWER = 1e280;
 const MAX_HEARTS = 3;
 const EPS = 1e-8;
 const SHOT_START = 0.985;
@@ -33,7 +32,7 @@ export function tier(power) {
 export function create(seed = 19231) {
   return {
     elapsed: 0, chapter: 0, chapterTime: 0, phase: 'run', turnTime: 0,
-    lanes: 3, width: 1, player: 1, target: 1, power: 1, hearts: MAX_HEARTS,
+    lanes: 3, width: 1, player: 1, target: 1, power: 1, exponent: 0, hearts: MAX_HEARTS,
     kills: 0, enemies: [], shots: [], gates: [], boss: null,
     _rng: clamp(Math.trunc(seed) || 1, 1, 2147483646),
     _nextId: 1,
@@ -70,7 +69,9 @@ function random(s) {
   return s._rng / 2147483647;
 }
 
-const chapterScale = (s) => 10 ** Math.min(260, 4.5 * s.chapter);
+// Keep the numbers used in combat within floating-point range. A chapter
+// only changes the common unit at its boundary, never while shots are flying.
+const chapterScale = (s) => 10 ** clamp(4.5 * s.chapter - s.exponent, 0, 150);
 const progress = (s) => Math.min(1, s.chapterTime / BOSS_AT);
 const spawnSpeed = (s) => 1 + 0.24 * progress(s) + Math.min(0.14, 0.025 * s.chapter);
 
@@ -118,7 +119,7 @@ function addGates(s) {
   const wantWide = s.width < s.lanes - 2;
   const growth = wantWide
     ? { type: 'wide', value: 2 }
-    : { type: 'add', value: Math.round(4 * chapterScale(s) * 1.91 ** progressSlot) };
+    : { type: 'add', exponent: s.exponent, value: Math.max(Math.round(4 * chapterScale(s) * 1.91 ** progressSlot), Math.floor(s.power * 0.6)) };
   const multiplier = n % 3 === 1 ? 3 : 2;
   const a = n % 2 === 0 ? 0 : outside;
   const unoccupied = (lane) => Math.round(s.player) === lane
@@ -150,8 +151,8 @@ function updateGates(s, dt, events) {
         gate.y = 1;
         const before = tier(s.power);
         if (gate.type === 'wide') s.width = Math.min(s.lanes, s.width + gate.value);
-        else if (gate.type === 'add') s.power = Math.min(MAX_POWER, s.power + gate.value);
-        else s.power = Math.min(MAX_POWER, s.power * gate.value);
+        else if (gate.type === 'add') s.power += gate.value;
+        else s.power *= gate.value;
         heal(s);
         events.push({ type: 'gate', lane: gate.lane, y: 1, gate, power: s.power, width: s.width });
         const after = tier(s.power);
@@ -300,6 +301,10 @@ function updateBoss(s, dt, events) {
 
 function nextChapter(s) {
   s.chapter++;
+  while (s.power >= 1e120) {
+    s.power /= 1e100;
+    s.exponent += 100;
+  }
   s.chapterTime = 0;
   s.phase = 'run';
   s.turnTime = 0;

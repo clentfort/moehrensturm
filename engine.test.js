@@ -225,5 +225,6 @@ test('far-future enemy health, gate rewards and power stay finite', () => {
     assert.ok(values.every((n) => Number.isFinite(n) && n > 0));
   }
   assert.equal(s.chapter, 10_002);
-  assert.ok(s.power <= 1e280);
+  assert.ok(s.power < 1e120);
+  assert.ok(Math.log10(s.power) + s.exponent > 280, 'gate gains continue beyond the old cap');
 });

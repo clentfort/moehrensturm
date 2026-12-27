@@ -1,0 +1,368 @@
+import { drawWorld } from './world.js'
+import { drawSprite } from './sprites.js'
+import { drawHUD } from './hud.js'
+import { covered, tier, TIERS, BOSS_AT } from './engine.js'
+import { gateText, units } from './format.js'
+
+const ink = '#261a34',
+  cream = '#fff8d8',
+  gold = '#ffdb4a'
+const pi = Math.PI,
+  W = 384
+const smallMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
+const smooth = (p) => p * p * (3 - 2 * p)
+
+// One local coordinate system per bridge: x across lanes, y towards the archer.
+// Only the camera rotates; all lettering stays upright.
+function view(s, h, top, bottom) {
+  const cy = (h + top + 65 - bottom) / 2
+  const full = h - top - bottom - 65
+  const turn = s.phase === 'turn' ? smooth(clamp((s.turnTime - 0.18) / 1.15, 0, 1)) : 0
+  const a = (((s.chapter % 4) + turn) * pi) / 2
+  const side = Math.abs(Math.sin(a))
+  const road = Math.round(264 + (Math.min(396, full - 76) - 264) * side)
+  const length = full + (W - full) * side
+  const start = -length / 2 + 24,
+    end = length / 2 - (110 - 39 * side)
+  const dx = road / s.lanes
+  return {
+    a,
+    cy,
+    road,
+    side,
+    start,
+    end,
+    dx,
+    turn,
+    x: (lane) => (lane - (s.lanes - 1) / 2) * dx,
+    y: (p) => start + (end - start) * p,
+    screen: (x, y) => [W / 2 + x * Math.cos(a) - y * Math.sin(a), cy + x * Math.sin(a) + y * Math.cos(a)],
+  }
+}
+
+export function aimedLane(s, h, top, bottom, x, y) {
+  const v = view(s, h, top, bottom)
+  const across = (x - W / 2) * Math.cos(v.a) + (y - v.cy) * Math.sin(v.a)
+  return clamp(Math.floor(across / v.dx + s.lanes / 2), 0, s.lanes - 1)
+}
+
+function rect(c, x, y, w, h, color) {
+  c.fillStyle = color
+  c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h))
+}
+function label(c, text, x, y, size, color = cream, max = 345, stroke = 5) {
+  c.font = `${size}px Jersey, monospace`
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  c.lineJoin = 'round'
+  c.lineWidth = stroke
+  c.strokeStyle = ink
+  c.strokeText(text, Math.round(x), Math.round(y + 1), max)
+  c.fillStyle = color
+  c.fillText(text, Math.round(x), Math.round(y), max)
+}
+function shadow(c, x, y, size) {
+  rect(c, x - size * 0.39, y + size * 0.28, size * 0.78, size * 0.15, '#2c173866')
+  rect(c, x - size * 0.29, y + size * 0.43, size * 0.58, size * 0.05, '#2c17384d')
+}
+function sprite(c, kind, x, y, size, t, v = 0, flash = 0) {
+  shadow(c, x, y, size)
+  drawSprite(c, kind, Math.round(x), Math.round(y), size, t, v, flash)
+}
+function star(c, x, y, d, color) {
+  rect(c, x - d, y - 1, d * 2, 2, color)
+  rect(c, x - 1, y - d, 2, d * 2, color)
+  rect(c, x - 2, y - 2, 4, 4, color)
+}
+
+// Floating enamel power-up signs; their posts point at the collecting lane.
+function gate(c, g, x, y, dx, t, a = 0, chosen = false) {
+  const wide = g.type === 'wide',
+    text = gateText(g)
+  const colors = wide
+    ? ['#cd57ff', '#742edf', '#ffcbff']
+    : g.type === 'mul'
+      ? ['#30caff', '#1670ec', '#a1faff']
+      : ['#93ed3b', '#29ae4d', '#e4ff91']
+  const w = Math.round(clamp(dx - 7, 49, 80)),
+    h = Math.round(Math.min(w * 0.74, 54))
+  const half = Math.floor(w / 2),
+    hh = Math.floor(h / 2)
+  c.save()
+  c.translate(Math.round(x), Math.round(y))
+  rect(c, -half, -4, w, 10, '#351c3a55')
+  for (const sign of [-1, 1]) {
+    const px = sign * (half - 5)
+    rect(c, px - 4, -hh, 8, hh + 7, ink)
+    rect(c, px - 2, -hh, 4, hh + 4, colors[0])
+    rect(c, px - 6, 3, 12, 4, ink)
+  }
+  c.translate(0, -hh - 7 + Math.round(Math.sin(4 * t) * 2))
+  c.rotate(-a)
+  function block(pad, off, color) {
+    rect(c, -half - pad + 4, -hh - pad + off, w + pad * 2 - 8, h + pad * 2, color)
+    rect(c, -half - pad, -hh - pad + 4 + off, w + pad * 2, h + pad * 2 - 8, color)
+  }
+  block(3, 3, ink)
+  block(3, 0, chosen ? '#fffbd2' : ink)
+  block(0, 0, colors[1])
+  rect(c, -half + 2, -hh + 3, w - 4, hh - 1, colors[0])
+  rect(c, -half + 4, -hh, w - 8, 4, colors[2])
+  rect(c, -half + 2, -hh + 4, 3, hh - 4, colors[2])
+  rect(c, half - 5, 4, 3, hh - 8, colors[0])
+  label(c, text, 0, wide ? -4 : 0, Math.min(h * 1.04, 49), '#fff', w - 8, 4)
+  if (wide) label(c, 'SPUREN', 0, hh - 5, 15, cream, w + 2, 3)
+  if (w > 58) star(c, half - 4, -hh + 3, 4 + Math.sin(4 * t) * 2, '#fff')
+  c.restore()
+}
+
+function arrow(c, x, y, dir, alpha = 1) {
+  c.save()
+  c.translate(x, y)
+  c.scale(dir, 1)
+  c.globalAlpha = alpha
+  for (let i = 0; i < 5; i++) {
+    const d = Math.abs(2 - i)
+    rect(c, -d * 4 - 4, i * 4 - 14, 16, 12, ink)
+  }
+  for (let i = 0; i < 5; i++) rect(c, -Math.abs(2 - i) * 4, i * 4 - 10, 8, 4, '#fff9c1')
+  c.restore()
+}
+
+export function title(c, h, t, top, bottom) {
+  drawWorld(c, W, h, 264, 3, smallMotion ? 0 : t * 18, t, 0)
+  const usable = h - bottom - top * 0.55
+  const y = (p) => top * 0.55 + usable * p
+  for (let i = 0; i < 3; i++) {
+    const x = 104 + 88 * i
+    for (let j = 0; j < 2; j++) {
+      const shift = i === 1 ? 0.022 : 0
+      sprite(
+        c,
+        'enemy',
+        x + (j === 0 ? 8 : -6),
+        y(0.336 + j * 0.072 + shift),
+        j === 0 ? 40 : 52,
+        t + i * 1.7 + j,
+        j === 0 && i !== 1 ? 1 : 0,
+      )
+    }
+  }
+  const heroY = y(0.704)
+  for (let j = 0; j < 2; j++) {
+    const p = (t * 1.3 + j * 0.5) % 1,
+      py = heroY - 38 - (heroY - 38 - y(0.46)) * p
+    c.save()
+    c.globalAlpha = Math.min(1, (1 - p) * 6, p * 8)
+    drawSprite(c, 'shot', 192, Math.round(py), 27, t)
+    c.restore()
+  }
+  gate(c, { type: 'add', value: 4 }, 104, y(0.59), 88, t)
+  gate(c, { type: 'mul', value: 2 }, 280, y(0.59), 88, t + 0.5)
+  for (const dir of [-1, 1]) arrow(c, 192 + dir * (60 + Math.sin(t * 5) * 4), heroY, dir)
+  sprite(c, 'hero', 192, heroY, 74, t)
+  for (let i = 0; i < 8; i++) {
+    const x = 192 + Math.sin(i * 31.7) * (i % 2 ? 54 : 92)
+    const p = (i / 8 + t * 0.45) % 1
+    if (p < 0.5) star(c, x, y(0.12 + 0.18 * p) + Math.sin(i) * 46, Math.sin(p * 2 * pi) * 6, cream)
+  }
+}
+
+function formation(c, s, v, t) {
+  const primary = tier(s.power),
+    size = clamp(v.dx * 0.91, 38, primary ? 72 : 60)
+  const x = v.x(s.player),
+    y = v.end
+  const count = Math.min(
+    9,
+    Math.floor(s.power / (primary === 5 ? 10 ** Math.floor(Math.log10(s.power)) : TIERS[primary])),
+  )
+  // Extra units trail the leader in ranks until they combine into the next vehicle.
+  for (let i = count - 2; i >= 0; i--) {
+    const row = Math.floor(i / 4),
+      col = i % 4,
+      n = Math.min(4, count - 1 - 4 * row)
+    const spacing = 24,
+      half = ((n - 1) * spacing) / 2,
+      limit = v.road / 2 - 12 - half
+    const xx = clamp(x, -limit, limit) + col * spacing - half
+    const yy = y + size * 0.37 + 10 + row * 20 - v.side * 2
+    sprite(c, 'hero', xx, yy, 22, t + col * 0.25, primary)
+  }
+  if (s.width > 1)
+    for (const lane of covered(s)) {
+      if (Math.abs(s.player - lane) < 0.56) continue
+      sprite(c, 'hero', v.x(lane), y + 9, Math.min(36, size * 0.68), t + lane, 0)
+    }
+  sprite(c, 'hero', x, y, size, t, primary)
+}
+
+function bridge(c, s, h, t, v, scroll) {
+  const { road, a, cy, dx, x, y, end, side, turn } = v
+  c.save()
+  c.translate(W / 2, cy)
+  c.rotate(a)
+  // Extend scenery behind the HUD and beyond all four corners during turns.
+  const diagonal = s.phase === 'turn'
+  const ww = diagonal ? 2 * Math.ceil(Math.hypot(h, W) / 2) + 120 : side > 0.5 ? h + 180 : W + 8
+  const hh = diagonal ? ww : side > 0.5 ? W + 8 : h + 180
+  c.save()
+  c.translate(-ww / 2, -hh / 2)
+  drawWorld(c, ww, hh, road, s.lanes, scroll, t, (s.chapter + (turn > 0.5 ? 1 : 0)) % 4)
+  c.restore()
+  if (s.phase === 'run') {
+    const active = covered(s)
+    const left = x(active[0]) - dx / 2,
+      right = left + dx * active.length
+    rect(c, left, -hh / 2, right - left, hh / 2 + end, '#fff09135')
+    for (const edge of [left, right - 2]) rect(c, edge, -hh / 2, 2, hh / 2 + end, '#ffffb780')
+    for (const lane of active) {
+      rect(c, x(lane) - dx / 2 + 3, end + 12, dx - 6, 6, '#34172d94')
+      rect(c, x(lane) - dx / 2 + 3, end + 12, dx - 6, 3, '#ffec76')
+    }
+    if (s.chapter === 0 && s.chapterTime < 4)
+      for (const dir of [-1, 1]) {
+        if (s.player + dir >= 0 && s.player + dir < 3)
+          arrow(c, x(s.player) + dir * (51 + Math.sin(6 * t) * 5), end, dir, 0.9)
+      }
+  }
+  for (const e of s.enemies) {
+    const size = Math.min(dx * 0.9, [46, 42, 55, 49][e.kind])
+    sprite(c, 'enemy', x(e.lane), y(e.y), size, t + e.id * 0.47, e.kind, e.flash)
+    if (e.hp < e.maxHp) {
+      rect(c, x(e.lane) - 13, y(e.y) - size * 0.56, 26, 5, ink)
+      rect(c, x(e.lane) - 12, y(e.y) - size * 0.56 + 1, (24 * e.hp) / e.maxHp, 3, '#ff5b64')
+    }
+  }
+  if (s.boss) {
+    const maxSize = 140 - 28 * side
+    const pos = Math.min(end - 0.86 * maxSize, y(s.boss.y)) + Math.sin(t * 4) * 6
+    sprite(c, 'boss', 0, pos, maxSize, t, s.chapter % 4, s.boss.flash * 0.46)
+  }
+  for (const b of s.shots) {
+    const bx = x(b.lane),
+      by = y(b.y)
+    rect(c, bx - 2, by + 5, 4, 11, '#ffeb997d')
+    drawSprite(c, 'shot', bx, by, 24, t)
+  }
+  for (const g of s.gates) gate(c, g, x(g.lane), y(g.y), dx, t, a, Math.abs(s.player - g.lane) < 0.4)
+  formation(c, s, v, t)
+  c.restore()
+}
+
+export function renderer(c) {
+  let particles = [],
+    shake = 0,
+    hurt = 0,
+    notice = '',
+    ttl = 0,
+    scroll = 0
+  function burst(x, y, n, palette) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 2 * pi,
+        speed = (30 + Math.random() * 115) * (smallMotion ? 0.3 : 1)
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - 34,
+        color: palette[i % palette.length],
+        r: 3 + Math.random() * 5,
+        life: 0.25 + Math.random() * 0.38,
+      })
+    }
+  }
+  function tell(text, duration = 1.3) {
+    notice = text
+    ttl = duration
+  }
+  function event(s, h, top, bottom, e) {
+    const v = view(s, h, top, bottom)
+    const big = e.boss || e.type === 'win'
+    const by = big ? Math.min(v.end - 0.86 * (140 - 28 * v.side), v.y(e.y)) : v.y(e.y)
+    const [x, y] = v.screen(big ? Math.random() * 44 - 22 : v.x(e.lane), by)
+    const sparks = [gold, cream, '#ff922d', '#fff']
+    switch (e.type) {
+      case 'kill':
+        burst(x, y, 12, ['#a05cec', '#e4b7ff', '#6b409e', cream])
+        break
+      case 'hit':
+        burst(x, y, e.tap ? 14 : 5, sparks)
+        break
+      case 'hurt':
+        shake = 0.18
+        hurt = 0.28
+        burst(x, y, 12, ['#ff5c51', '#ffbb81'])
+        break
+      case 'gate':
+        burst(x, y, 28, sparks)
+        tell(e.gate.type === 'wide' ? `${e.width} Spuren Feuer!` : gateText(e.gate) + ' Stärke', 1)
+        break
+      case 'tier':
+        tell(units[e.tier] + '!', 1.8)
+        break
+      case 'boss':
+        shake = 0.3
+        tell('Boss! Schnell tippen!', 2.6)
+        break
+      case 'win':
+        shake = 0.38
+        burst(x, y, 72, sparks)
+        tell('Brücke erobert!', 1.45)
+        break
+    }
+  }
+  function draw(s, h, t, dt, top, bottom) {
+    const v = view(s, h, top, bottom)
+    c.save()
+    if (!smallMotion && shake > 0)
+      c.translate(
+        Math.round(shake * (Math.random() - 0.5) * 18),
+        Math.round(shake * (Math.random() - 0.5) * 18),
+      )
+    scroll += dt * (s.phase === 'run' ? 48 : 11)
+    bridge(c, s, h, t, v, scroll)
+    c.restore()
+    particles = particles.filter((p) => {
+      p.life -= dt
+      p.x += p.vx * dt
+      p.y += p.vy * dt
+      p.vy += dt * 240
+      const d = Math.round(p.r * Math.min(1, p.life * 5))
+      if (d > 0) rect(c, p.x, p.y, d, d, p.color)
+      return p.life > 0
+    })
+    if (hurt > 0) {
+      c.save()
+      c.globalAlpha = hurt
+      rect(c, 0, 0, W, h, '#ff2232')
+      c.restore()
+    }
+    shake -= dt
+    hurt -= dt
+    ttl -= dt
+    const clock = s.chapterTime
+    let hint = ''
+    if (s.phase === 'run') {
+      if (clock < 2.1)
+        hint = s.chapter
+          ? v.side > 0.5
+            ? 'Hoch und runter ziehen'
+            : 'Links und rechts ziehen'
+          : 'Zieh auf eine Spur'
+      else if (s.chapter === 0 && clock < 5.55) hint = 'Fang ein Tor mit dem Hasen!'
+      else if ((clock >= 30 && clock < 32.3) || (clock >= 80 && clock < 82.3))
+        hint = `Jetzt ${s.lanes} Spuren!`
+      else if (s.gates.some((g) => g.type === 'wide')) hint = 'Lila Tor: breiter feuern!'
+      else if (clock > BOSS_AT - 4) hint = 'Der Boss kommt!'
+    }
+    if (s.phase === 'boss' && ttl <= 0) hint = 'Tippen für Extraschaden'
+    if (ttl > 0 || hint) {
+      const y = s.phase === 'turn' ? v.cy : h - bottom - 23
+      label(c, ttl > 0 ? notice : hint, 192, y, ttl > 0 ? 35 : 25, ttl > 0 ? gold : cream)
+    }
+    drawHUD(c, s, t, top)
+  }
+  return { draw, event }
+}
