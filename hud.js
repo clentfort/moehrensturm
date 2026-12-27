@@ -86,7 +86,22 @@ export function drawHUD(ctx, s, t, top) {
   // power + hearts
   ctx.font = '33px Jersey'
   T(String(compact(s.power, s.exponent)), 58, top + 21, IVORY)
-  for (let i = 0; i < 3; i++) bmp(HEART, 58 + i * 21, top + 37, 2, i < s.hearts ? FULL : EMPTY)
+  for (let i = 0; i < 3; i++) {
+    const x = 58 + i * 26,
+      y = top + 35,
+      f = clamp(s.hearts - i)
+    bmp(HEART, x + 2, y, 2, EMPTY)
+    if (f > 0) {
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(x + 2, y, Math.round(18 * f), 16)
+      ctx.clip()
+      bmp(HEART, x + 2, y, 2, FULL)
+      ctx.restore()
+    }
+    for (let j = 0; j < 4; j++)
+      R(j < 4 * f ? (s.hearts <= 1 ? '#ff3e47' : '#ff8366') : DEEP, x + 6 * j, y + 17, 5, 3)
+  }
 
   // stage name or boss name
   const boss = s.boss,

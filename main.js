@@ -54,10 +54,10 @@ function refresh() {
   $('h2').textContent = dead ? 'Plattgematscht!' : 'Pause'
   $('#stats').textContent = `Brücke ${state.chapter + 1} · ${state.kills.toLocaleString('de-DE')} besiegt`
   $('#instructions').textContent = dead
-    ? 'Wechsle die Spur und fang die Tore ein. Jedes Tor heilt ein Herz.'
+    ? 'Rote Spuren sofort verteidigen! Ein Tor heilt ein Herz.'
     : state.boss
-      ? 'Tippe schnell, um den Boss mit Extra-Möhren zu treffen.'
-      : 'Zieh deinen Anführer durch ein Tor. Lila Tore geben zwei zusätzliche Schussspuren.'
+      ? 'Sobald der Boss ausholt: dreimal schnell tippen, um den Schlag zu blocken.'
+      : 'Jeder Durchbruch kostet ein Viertelherz. Rote Sprinter kosten ein ganzes Herz! Tore heilen dich.'
   $('#save').textContent = persistent ? 'Auf diesem Gerät gespeichert' : 'Speichern nicht verfügbar'
   $('#start span').textContent = dead ? 'Nochmal' : 'Weiter'
   $('#caption').textContent = dead

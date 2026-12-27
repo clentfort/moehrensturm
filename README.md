@@ -6,7 +6,9 @@ Ein Hase verteidigt eine Brücke gegen eine Schleimhorde. Das Handy bleibt hochk
 
 - Tippen oder ziehen, um die Spur zu wechseln. Geschossen wird automatisch.
 - Bring den Anführer auf die Spur eines Tors, bevor es dich erreicht. Grün addiert Stärke, Blau multipliziert sie. Lila erweitert die Formation. Jedes Tor kann außerdem ein Herz heilen.
-- Beim Boss schnell tippen. Nach dem Sieg geht es um die Ecke.
+- Halte die gelb-schwarze Linie! Jeder durchgebrochene Trupp kostet ein Viertelherz. Rote Sprinter kosten ein ganzes Herz und brauchen einen direkten Treffer oder einen Torblitz.
+- Wenn der Boss ausholt, dreimal während des roten Countdowns tippen. Nach dem Sieg geht es um die Ecke.
+- Ab drei Minuten Gesamtspielzeit endet der Lauf nicht mehr. Die Notwehr rettet dich bei null Herzen, kostet aber bis zu 25 % Stärke. Mindestens die Hälfte der Stärke vom letzten Tor bleibt dir erhalten.
 - Am Rechner: Pfeiltasten oder WASD, Leertaste für den Boss, P für Pause.
 
 Der Spielstand liegt nur in diesem Browser (`localStorage`). Wenn du die Seite verlässt, pausiert der Lauf. Kein Account, keine Installation, keine Analyse-Skripte.

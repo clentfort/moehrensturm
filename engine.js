@@ -38,7 +38,7 @@ export function create(seed = 19231) {
     _nextId: 1,
     _spawns: 0, _spawnAt: 0.1, _fireAt: 0,
     _gateAt: 2.2, _gateNumber: 0,
-    _hurtAt: -100, _healedAt: -100, _healKills: 0, _pressure: 0, _activeAt: -100,
+    _hurtAt: -100, _healedAt: -100, _rushAt: 6, _guardUntil: 0,
     _tapAt: -100, _tapped: false,
   };
 }
@@ -46,7 +46,6 @@ export function create(seed = 19231) {
 export function steer(s, lane) {
   if (s.phase !== 'run' || !Number.isFinite(lane)) return;
   const target = clamp(Math.round(lane), 0, s.lanes - 1);
-  if (s.target !== target) s._activeAt = s.elapsed;
   s.target = target;
 }
 
@@ -58,7 +57,7 @@ export function covered(s) {
 // A boss tap is optional. It queues a small hit for the next step, with a
 // cooldown so high pointer-event rates don't skip the boss fight.
 export function tap(s) {
-  if (s.phase !== 'boss' || s._tapped || !reached(s.elapsed - s._tapAt, 0.24)) return false;
+  if (s.phase !== 'boss' || s._tapped || !reached(s.elapsed - s._tapAt, s.boss.windup > 0 ? 0.07 : 0.24)) return false;
   s._tapAt = s.elapsed;
   s._tapped = true;
   return true;
@@ -102,6 +101,18 @@ function spawn(s) {
   s._spawnAt = s.chapterTime + (charge ? 0.62 : 0.81) - .18*p;
 }
 
+// A runner breaks formation on an uncovered flank. It shrugs off splash,
+// but a single direct shot or the discharge from a gate stops it.
+function rush(s, events) {
+  const active = covered(s);
+  const open = Array.from({length:s.lanes}, (_,i)=>i).filter(i=>!active.includes(i));
+  const lane = open[Math.floor(random(s) * open.length)] ?? 0;
+  s.enemies.push({id:s._nextId++, lane, y:0, kind:1, hp:1, maxHp:1, flash:0,
+    raider:true, pace:0.39, members:1});
+  s._rushAt = s.chapterTime + 4.5 - progress(s) * 2.25 - Math.min(.7, s.chapter*.25) + random(s)*.65;
+  events.push({type:'alarm',lane,y:0,raider:true});
+}
+
 function expandBridge(s) {
   s.lanes += 2;
   s.player++;
@@ -135,9 +146,8 @@ function addGates(s) {
 
 function heal(s) {
   if (s.hearts < MAX_HEARTS) {
-    s.hearts++;
+    s.hearts = Math.min(MAX_HEARTS, s.hearts + 1);
     s._healedAt = s.elapsed;
-    s._healKills = 0;
   }
 }
 
@@ -154,6 +164,7 @@ function updateGates(s, dt, events) {
         if (gate.type === 'wide') s.width = Math.min(s.lanes, s.width + gate.value);
         else if (gate.type === 'add') s.power += gate.value;
         else s.power *= gate.value;
+        s._reserve = Math.max(1, Math.ceil(s.power / 2));
         heal(s);
         events.push({ type: 'gate', lane: gate.lane, y: 1, gate, power: s.power, width: s.width });
         // The pickup discharges into the foremost squad of every lane.
@@ -197,14 +208,39 @@ function hitEnemy(s, enemy, damage, events, splash = false) {
   const lost = before - strength(enemy);
   s.kills += lost;
   events.push({ type: dead ? 'kill' : 'hit', id, kind, lane, y, splash, lost });
-  if (dead) {
-    if (s.hearts < MAX_HEARTS) s._healKills++;
+  if (dead && enemy.raider && !splash) events.push({type:'intercept',lane,y});
+}
+
+function takeDamage(s,lane,amount,events) {
+  const beforeHearts=s.hearts;
+  s.hearts = Math.max(0, s.hearts - amount);
+  s._hurtAt = s.elapsed;
+  events.push({type:'hurt',lane,y:1,amount,hearts:s.hearts});
+  if(s.hearts > 0) {
+    // A broken heart repels the next rank. This buys a reaction window
+    // without ignoring any squad that actually crossed the line.
+    if (Math.ceil(beforeHearts) > Math.ceil(s.hearts)) {
+      for(const e of s.enemies) if(e.y < 1 && e.y>.68) e.y-=.19;
+    }
+    return;
   }
+  if(!reached(s.elapsed,SURVIVAL_AT)) {
+    s.phase='dead';
+    events.push({type:'dead',lane,y:1});
+    return;
+  }
+  // The last line can break, but never end a protected run. Even a long
+  // unattended stretch cannot cost more than half the last earned strength.
+  const before=s.power;
+  s._reserve ??= Math.ceil(before/2);
+  s.power=Math.max(s._reserve, Math.ceil(before*.75));
+  s.hearts=1;
+  s._guardUntil=s.elapsed+4;
+  events.push({type:'rescue',lane:s.player,y:1,loss:before-s.power});
 }
 
 function runShots(s, dt, events) {
   const protectedRun = reached(s.elapsed, SURVIVAL_AT);
-  const active = s.elapsed - s._activeAt < 3.5;
   const speed = spawnSpeed(s);
   for (const enemy of s.enemies) enemy.flash = Math.max(0, enemy.flash - dt * 5.5);
   for (const shot of s.shots) {
@@ -219,7 +255,7 @@ function runShots(s, dt, events) {
       hitEnemy(s, target, Math.max(s.power, protectedRun ? target.maxHp * 0.58 : 0), events);
       if (target.hp === 0) {
         for (const e of s.enemies) {
-          if (e.hp > 0 && Math.abs(e.lane - target.lane) <= 1 && Math.abs(e.y - target.y) < 0.13) {
+          if (!e.raider && e.hp > 0 && Math.abs(e.lane - target.lane) <= 1 && Math.abs(e.y - target.y) < 0.13) {
             hitEnemy(s, e, Math.max(1, s.power * 0.68, protectedRun ? e.maxHp * 0.55 : 0), events, true);
           }
         }
@@ -228,36 +264,18 @@ function runShots(s, dt, events) {
     shot.y = target ? -1 : nextY;
   }
   s.shots = s.shots.filter((shot) => shot.y > SHOT_END);
-  let escape;
-  s._pressure = Math.max(0, s._pressure - dt * 0.22);
   for (const e of s.enemies) {
-    e.y += dt * speed * pace(e);
     if (e.hp <= 0) continue;
-    if (protectedRun && (!active || s.hearts === 1) && e.y >= 0.9)
-      hitEnemy(s, e, e.hp, events, true);
-    else if (e.y >= 1) {
-      escape = e;
-      s._pressure = Math.min(8, s._pressure + 0.67);
+    e.y += dt * speed * pace(e);
+    if (s.elapsed < s._guardUntil && e.y >= .7) {
+      hitEnemy(s,e,e.hp,events,true);
+    } else if (e.y >= 1) {
+      takeDamage(s,e.lane,e.raider ? 1 : .25,events);
+      if(s.phase==='dead') break;
     }
   }
   s.enemies = s.enemies.filter((e) => e.hp > 0 && e.y < 1);
-  if (escape && s._pressure >= (active ? 5 : 4.1) && reached(s.elapsed - s._hurtAt, 5.65)
-      && (!protectedRun || s.hearts > 1)) {
-    s._pressure = 0;
-    s.hearts--;
-    s._hurtAt = s.elapsed;
-    events.push({ type: 'hurt', lane: escape.lane, y: 1, hearts: s.hearts });
-    if (s.hearts === 0) {
-      s.phase = 'dead';
-      events.push({ type: 'dead', lane: Math.round(s.player), y: 1 });
-      return;
-    }
-  }
-
-  const sinceHurt = s.elapsed - s._hurtAt;
-  if (reached(s.elapsed - s._healedAt, 2.6)
-      && (reached(sinceHurt, protectedRun ? 4.5 : 7.4)
-        || (active && s._healKills >= 5 && reached(sinceHurt, 1.55)))) heal(s);
+  if (s.elapsed - Math.max(s._hurtAt, s._healedAt) >= 10) heal(s);
 }
 
 function beginBoss(s, events) {
@@ -268,13 +286,31 @@ function beginBoss(s, events) {
   s.shots = [];
   s.gates = [];
   const maxHp = 180_000 * chapterScale(s);
-  s.boss = { y: 0.13, hp: maxHp, maxHp, flash: 0 };
+  s.boss = { y: 0.13, hp: maxHp, maxHp, flash: 0, windup:0, nextSlam:BOSS_AT+3 };
   s._fireAt = s.chapterTime;
   events.push({ type: 'boss', lane: 0, y: s.boss.y });
 }
 
 function updateBoss(s, dt, events) {
   const boss = s.boss;
+  if (reached(s.chapterTime, boss.nextSlam ?? BOSS_AT+3)) {
+    boss.nextSlam=s.chapterTime+5;
+    boss.windup=1.8;
+    boss.blocks=0;
+    events.push({type:'alarm',lane:0,y:boss.y});
+  }
+  if (boss.windup > 0) {
+    if (s._tapped && ++boss.blocks === 3) {
+      boss.windup=0;
+      events.push({type:'block',lane:0,y:boss.y});
+    } else {
+      boss.windup=Math.max(0,boss.windup-dt);
+      if (!boss.windup) {
+        takeDamage(s,0,1,events);
+        if (s.phase==='dead') return;
+      }
+    }
+  }
   const interval = updateFire(s, events);
   boss.y = Math.min(0.79, boss.y + dt * 0.081);
   boss.flash = Math.max(0, boss.flash - dt * 5.5);
@@ -305,7 +341,6 @@ function updateBoss(s, dt, events) {
     s.shots = [];
     s.boss = null;
     s.hearts = MAX_HEARTS;
-    s._healKills = 0;
     events.push({ type: 'win', lane: 0, y: boss.y });
     events.push({ type: 'turn', lane: 0, y: 1 });
   }
@@ -316,6 +351,7 @@ function nextChapter(s) {
   while (s.power >= 1e120) {
     s.power /= 1e100;
     s.exponent += 100;
+    if(s._reserve) s._reserve=Math.max(1, s._reserve/1e100);
   }
   s.chapterTime = 0;
   s.phase = 'run';
@@ -328,7 +364,7 @@ function nextChapter(s) {
   s._fireAt = 0;
   s._gateAt = 2.2;
   s._gateNumber = 0;
-  s._pressure = 0;
+  s._rushAt = 4;
 }
 
 // Advance one fixed timestep (dt in seconds) and return only this step's events.
@@ -337,6 +373,10 @@ export function step(s, dt) {
   if (s.phase === 'dead' || !Number.isFinite(dt) || dt <= 0) return events;
   s.elapsed += dt;
   s.chapterTime += dt;
+  if(s.hearts<=1 && s.elapsed >= (s._nextBeat ?? 0)) {
+    s._nextBeat=s.elapsed+.57+.38*s.hearts;
+    events.push({type:'heartbeat',lane:s.player,y:1});
+  }
   if (s.phase === 'turn') {
     s.turnTime = Math.min(TURN_DURATION, s.turnTime + dt);
     if (reached(s.turnTime, TURN_DURATION)) nextChapter(s);
@@ -347,9 +387,10 @@ export function step(s, dt) {
   } else {
     if ((s.lanes === 3 && reached(s.chapterTime, 30))
         || (s.lanes === 5 && reached(s.chapterTime, 80))) expandBridge(s);
-    s.player += clamp(s.target - s.player, -7.5 * dt, 7.5 * dt);
+    s.player += clamp(s.target - s.player, -10 * dt, 10 * dt);
     updateGates(s, dt, events);
     if (reached(s.chapterTime, s._spawnAt)) spawn(s);
+    if (reached(s.chapterTime,s._rushAt ?? 6) && s.chapterTime < BOSS_AT-3) rush(s,events);
     updateFire(s, events);
     runShots(s, dt, events);
   }

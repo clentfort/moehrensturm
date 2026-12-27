@@ -101,6 +101,20 @@ const sounds = {
     tone(620 * p, 880 * p, 0.12, { type: 'triangle', vol: 0.1, delay: 0.05 })
     puff(1800, 400, 0.16, { vol: 0.1, q: 0.7 })
   },
+  alarm: () => {
+    tone(480, 760, 0.17, { type: 'triangle', vol: 0.23 })
+    tone(600, 930, 0.17, { type: 'triangle', vol: 0.23, delay: 0.16 })
+  },
+  rescue: () => {
+    puff(400, 2000, 0.4, { vol: 0.2 })
+    tone(86, 520, 0.65, { type: 'triangle', vol: 0.3 })
+  },
+  block: () => tone(310, 1010, 0.3, { type: 'triangle', vol: 0.24 }),
+  intercept: () => tone(540, 1150, 0.14, { type: 'triangle', vol: 0.19 }),
+  heartbeat: () => {
+    tone(140, 46, 0.18, { type: 'sine', vol: 0.29 })
+    tone(112, 38, 0.22, { type: 'sine', vol: 0.22, delay: 0.15 })
+  },
   hurt: () => {
     tone(330, 150, 0.28, { type: 'sawtooth', vol: 0.1, lp: 1100 })
     puff(700, 200, 0.2, { vol: 0.08, type: 'lowpass' })

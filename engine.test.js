@@ -129,8 +129,8 @@ test('idle can lose before three cumulative minutes, but restarts eventually bec
     const events = step(s, dt);
     maxEnemies = Math.max(maxEnemies, s.enemies.length);
     if (s.elapsed >= 180) {
-      assert.ok(s.hearts >= 1);
-      assert.ok(!events.some((e) => e.type === 'hurt' || e.type === 'dead'));
+      assert.ok(s.hearts > 0);
+      assert.ok(!events.some((e) => e.type === 'dead'));
     }
     if (s.phase !== 'dead') continue;
     assert.equal(s.hearts, 0);
@@ -142,21 +142,28 @@ test('idle can lose before three cumulative minutes, but restarts eventually bec
     s = create(19231 + deaths.length);
     s.elapsed = ended;
   }
-  assert.ok(deaths.length > 0 && deaths.length < 8);
-  assert.ok(deaths[0] > 20 && deaths.at(-1) < 180);
+  assert.ok(deaths.length > 0 && deaths.length < 15);
+  assert.ok(deaths[0] > 12 && deaths.at(-1) < 180);
   assert.ok(maxEnemies >= 15, 'later rows should fill the bridge');
   assert.ok(s.chapter >= 1);
   assert.equal(s.power, 1);
-  assert.equal(s.hearts, 3);
+  assert.ok(s.hearts > 0);
 });
 
-test('gate-only player can survive and widen through multiple chapters', () => {
+test('defending threatened lanes and collecting gates can sustain multiple chapters', () => {
   for (const seed of [3, 19231, 1234567]) {
     const s = create(seed);
     let peakWidth = 1;
     let tiers = 0;
     for (let i = 0; i < 60 * 350; i++) {
-      if (s.gates.length && s.gates[0].y > 0.5) choose(s, 'wide');
+      if (i%24===0) {
+        if (s.boss) tap(s);
+        else if(s.gates.length && s.gates[0].y>.78) choose(s, 'wide');
+        else {
+          const front=s.enemies.slice().sort((a,b)=>b.y-a.y)[0];
+          if(front?.y>.58) steer(s,front.lane);
+        }
+      }
       const events = step(s, dt);
       peakWidth = Math.max(peakWidth, s.width);
       tiers += events.filter((e) => e.type === 'tier').length;
@@ -180,6 +187,7 @@ test('boss has a timed floor, strong shots and taps help, and turn resets format
     assert.deepEqual(covered(s), [0]);
     assert.deepEqual([s.player, s.target, s.enemies.length, s.gates.length], [0, 0, 0, 0]);
     assert.ok(s.boss.hp > 0 && s.boss.hp === s.boss.maxHp);
+    s.hearts = 3;
     const keptPower = s.power;
     let won = false;
     for (let i = 0; i < 24 * 60 && s.phase === 'boss'; i++) {
@@ -201,7 +209,8 @@ test('boss has a timed floor, strong shots and taps help, and turn resets format
     assert.equal(s.chapter, 1);
     assert.equal(s.phase, 'run');
     assert.deepEqual([s.lanes, s.width, s.player, s.target, s.chapterTime, s.turnTime], [3, 1, 1, 1, 0, 0]);
-    assert.equal(s.power, keptPower);
+    if(tapping) assert.equal(s.power, keptPower);
+    else assert.ok(s.power >= keptPower/2);
     assert.equal(s.boss, null);
     return duration;
   }
@@ -246,4 +255,41 @@ test('marching ranks take losses; a gate strikes the front of each occupied lane
   assert.deepEqual(hits.map(e=>e.id),[1,3,5]);
   assert.equal(s.kills-before,24);
   assert.equal(s.enemies.length,3);
+});
+
+test('every breach hurts, even back to back, and a runner costs a full heart', () => {
+  const s=create();
+  for(const [raider,cost] of [[false,.25],[false,.25],[true,1]]){
+    const before = s.hearts;
+    s.enemies=[{lane:0,y:.999,kind:1,hp:1,maxHp:1,raider,flash:0}];
+    const events=step(s,dt);
+    assert.equal(s.hearts,before-cost);
+    assert.equal(events.find(e=>e.type==='hurt').amount,cost);
+  }
+});
+
+test('the same lethal breach at 180s triggers emergency defense instead of ending the run', () => {
+  for(const elapsed of [179,180]) {
+    const s=create();s.hearts=.25;s.power=100;s.elapsed=elapsed-dt;
+    s.enemies=[{lane:0,y:.999,kind:1,hp:1,maxHp:1,flash:0}];
+    const events=step(s,dt);
+    if(elapsed<180) assert.equal(s.phase,'dead');
+    else {
+      assert.equal(s.phase,'run');assert.equal(s.power,75);
+      assert.ok(events.some(e=>e.type==='rescue'));
+      advance(s,60*90);
+      assert.equal(s.power,50);
+      assert.ok(s.hearts>0);
+    }
+  }
+});
+
+test('boss slams are announced and can be blocked with three quick taps',()=>{
+  const s=create(); s.chapterTime=BOSS_AT-dt;step(s,dt);
+  until(s,s=>s.boss.windup>0,4);
+  const exposed=structuredClone(s);
+  for(let i=0;i<3;i++){assert.ok(tap(s));advance(s,7)}
+  assert.equal(s.boss.windup,0);
+  advance(s,110);advance(exposed,110);
+  assert.equal(s.hearts,3);assert.equal(exposed.hearts,2);
 });

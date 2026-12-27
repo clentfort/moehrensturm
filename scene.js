@@ -1,10 +1,11 @@
+import { line, warnings } from './peril.js'
 import { light, storm, glow } from './storm.js'
 import { projectile, muzzle } from './weapons.js'
 import { drawWorld } from './world.js'
 import { drawSprite } from './sprites.js'
 import { drawHUD } from './hud.js'
 import { covered, tier, TIERS, BOSS_AT, strength } from './engine.js'
-import { gateText, units } from './format.js'
+import { gateText, units, compact } from './format.js'
 
 const ink = '#261a34',
   cream = '#fff8d8',
@@ -209,7 +210,7 @@ function army(c, s, v, t) {
   // Back-to-front marching blocks. The captain stays on the collision line;
   // rows behind him are physical squad strength, not background scenery.
   const pitch = (v.end - v.start) * 0.039
-  const groups = s.enemies.slice().sort((a, b) => a.y - b.y)
+  const groups = s.enemies.slice().sort((a, b) => Number(!!a.raider) - Number(!!b.raider) || a.y - b.y)
   for (const e of groups) {
     const x = v.x(e.lane),
       y = v.y(e.y),
@@ -237,7 +238,22 @@ function army(c, s, v, t) {
         e.flash * 0.65,
       )
     }
-    sprite(c, 'enemy', x, y, size, t + e.id * 0.47, e.kind, e.flash)
+    if (e.raider) {
+      glow(c, x, y, 48, '#ff1500', 0.85)
+      for (let j = 0; j < 4; j++) {
+        rect(c, x - 13 + 7 * j, y - 35 - (j % 2) * 8, 5, 30, j % 2 ? '#ffcd57' : '#ff343c')
+      }
+      sprite(c, 'enemy', x, y, size * 1.14, t * 1.8, e.kind, e.flash)
+      c.save()
+      c.translate(x, y)
+      c.rotate(-v.a)
+      for (const sign of [-1, 1]) {
+        rect(c, sign * 18 - 3, -14, 5, 28, '#ff3538')
+        rect(c, sign * 14 - 6, -16, 11, 4, '#fff093')
+        rect(c, sign * 14 - 6, 13, 11, 4, '#fff093')
+      }
+      c.restore()
+    } else sprite(c, 'enemy', x, y, size, t + e.id * 0.47, e.kind, e.flash)
     if (e.hp < e.maxHp) {
       rect(c, x - 13, y - size * 0.56, 26, 5, ink)
       rect(c, x - 12, y - size * 0.56 + 1, (24 * e.hp) / e.maxHp, 3, '#ff5b64')
@@ -265,9 +281,10 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
       right = left + dx * active.length
     rect(c, left, -hh / 2, right - left, hh / 2 + end, '#fff09135')
     for (const edge of [left, right - 2]) rect(c, edge, -hh / 2, 2, hh / 2 + end, '#ffffb780')
-    for (const lane of active) {
-      rect(c, x(lane) - dx / 2 + 3, end + 12, dx - 6, 6, '#34172d94')
-      rect(c, x(lane) - dx / 2 + 3, end + 12, dx - 6, 3, '#ffec76')
+    line(c, s, v, t, smallMotion)
+    if (s.elapsed < s._guardUntil) {
+      rect(c, -road / 2, y(0.7) - 3, road, 6, '#86ffff')
+      rect(c, -road / 2, y(0.7) + 3, road, end - y(0.7), '#29d8ff52')
     }
     if (s.chapter === 0 && s.chapterTime < 4)
       for (const dir of [-1, 1]) {
@@ -279,6 +296,15 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
   if (s.boss) {
     const maxSize = 140 - 28 * side
     const pos = Math.min(end - 0.86 * maxSize, y(s.boss.y)) + Math.sin(t * 4) * 6
+    if (s.boss.windup > 0) {
+      glow(c, 0, pos, 160, '#ff1700', 0.85)
+      c.strokeStyle = '#ff533f'
+      c.lineWidth = 7
+      c.beginPath()
+      c.arc(0, pos, maxSize * 0.57, -pi / 2, (2 * pi * s.boss.windup) / 1.8 - pi / 2)
+      c.stroke()
+      rect(c, -22, pos, 44, end - pos, '#ff22423d')
+    }
     sprite(c, 'boss', 0, pos, maxSize, t, s.chapter % 4, s.boss.flash * 0.46)
   }
   const rank = tier(s.power)
@@ -290,11 +316,13 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
   if (s.phase === 'boss') glow(c, 0, end, 56, '#ffa82c', 0.22)
   for (const g of s.gates) gate(c, g, x(g.lane), y(g.y), dx, t, a, Math.abs(s.player - g.lane) < 0.4)
   formation(c, s, v, t)
+  if (s.phase === 'run') warnings(c, s, v, t, smallMotion)
   c.restore()
 }
 
 export function renderer(c) {
   const effect = storm(smallMotion)
+  let losses = []
   let particles = [],
     shotAge = 1,
     hurt = 0,
@@ -321,6 +349,7 @@ export function renderer(c) {
     ttl = duration
   }
   function event(s, h, top, bottom, e) {
+    if (e.type === 'heartbeat') return
     if (e.type === 'shot') {
       shotAge = 0
       return
@@ -343,8 +372,22 @@ export function renderer(c) {
       case 'hit':
         burst(x, y, e.tap ? 14 : 5, sparks)
         break
+      case 'alarm':
+        if (e.raider && s.chapter === 0 && s.chapterTime < 20 && ttl <= 0) tell('Sprinter abfangen!', 1.15)
+        break
+      case 'block':
+        tell('Geblockt!', 0.95)
+        break
+      case 'intercept':
+        if (!ttl || notice === 'Sprinter abfangen!') tell('Abgefangen!', 0.65)
+        break
+      case 'rescue':
+        tell(e.loss ? 'Notwehr! −' + compact(e.loss, s.exponent) + ' Stärke' : 'Notwehr!', 2)
+        burst(x, y, 36, ['#33d8ff', cream])
+        break
       case 'hurt':
-        hurt = 0.28
+        losses.push({ x: clamp(x, 50, 334), y: clamp(y, top + 128, h - 72), age: 0, heavy: e.amount === 1 })
+        hurt = smallMotion ? 0.06 : e.amount === 1 ? 0.26 : 0.14
         burst(x, y, 12, ['#ff5c51', '#ffbb81'])
         break
       case 'gate':
@@ -387,6 +430,32 @@ export function renderer(c) {
       rect(c, 0, 0, W, h, '#ff2232')
       c.restore()
     }
+    if (s.hearts <= 1 && s.phase !== 'dead') {
+      const a = smallMotion
+        ? 0.42
+        : 0.43 + 0.15 * Math.sin((2 * pi * (s.elapsed - (s._nextBeat || 0))) / (0.57 + 0.38 * s.hearts))
+      for (let i = 0; i < 10; i++) {
+        c.strokeStyle = `rgba(255,24,51,${a * (1 - i / 10)})`
+        c.lineWidth = 3
+        c.strokeRect(i * 3, top + 62 + i * 3, 384 - i * 6, h - top - 62 - i * 6)
+      }
+    }
+    losses = losses.filter((l) => {
+      l.age += dt
+      c.save()
+      c.globalAlpha = clamp((1 - l.age) * 3, 0, 1)
+      label(
+        c,
+        l.heavy ? '−1 Herz' : '−0,25 Herz',
+        l.x,
+        l.y - 32 - l.age * 53,
+        l.heavy ? 33 : 27,
+        '#ff8278',
+        96,
+      )
+      c.restore()
+      return l.age < 1
+    })
     hurt -= dt
     ttl -= dt
     const clock = s.chapterTime
@@ -405,6 +474,17 @@ export function renderer(c) {
       else if (clock > BOSS_AT - 4) hint = 'Der Boss kommt!'
     }
     if (s.phase === 'boss' && ttl <= 0) hint = 'Tippen für Extraschaden'
+    if (s.hearts <= 1 && ttl <= 0 && s.phase === 'run')
+      hint =
+        s.elapsed < s._guardUntil
+          ? 'Schutz · ' + Math.ceil(s._guardUntil - s.elapsed) + ' s'
+          : 'Kritisch! Tor heilt ein Herz'
+    if (s.boss?.windup > 0) {
+      ttl = 0
+      hint = `Blocken! ${3 - s.boss.blocks}× tippen`
+      rect(c, 44, h - bottom - 47, 296, 7, ink)
+      rect(c, 46, h - bottom - 45, (292 * s.boss.windup) / 1.8, 3, '#ff503e')
+    }
     if (ttl > 0 || hint) {
       const y = s.phase === 'turn' ? v.cy : h - bottom - 23
       label(c, ttl > 0 ? notice : hint, 192, y, ttl > 0 ? 35 : 25, ttl > 0 ? gold : cream)
