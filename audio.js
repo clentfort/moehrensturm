@@ -105,7 +105,13 @@ const sounds = {
     tone(330, 150, 0.28, { type: 'sawtooth', vol: 0.1, lp: 1100 })
     puff(700, 200, 0.2, { vol: 0.08, type: 'lowpass' })
   },
-  gate: () => arp([440, 554, 659], 0.06, { vol: 0.14 }),
+  gate: () => {
+    // Electrical crack, followed by a low thunder tail under the pickup sound.
+    puff(5900, 670, 0.13, { vol: 0.21, q: 0.55 })
+    puff(430, 85, 0.56, { vol: 0.34, type: 'lowpass', delay: 0.026 })
+    tone(153, 43, 0.32, { type: 'triangle', vol: 0.25 })
+    arp([440, 554, 659], 0.06, { vol: 0.14 })
+  },
   tier: () => arp([523, 659, 784, 1047], 0.07),
   boss: () => {
     tone(110, 80, 0.7, { type: 'sawtooth', vol: 0.14, lp: 600, att: 0.08 })

@@ -1,7 +1,9 @@
+import { light, storm, glow } from './storm.js'
+import { projectile, muzzle } from './weapons.js'
 import { drawWorld } from './world.js'
 import { drawSprite } from './sprites.js'
 import { drawHUD } from './hud.js'
-import { covered, tier, TIERS, BOSS_AT } from './engine.js'
+import { covered, tier, TIERS, BOSS_AT, strength } from './engine.js'
 import { gateText, units } from './format.js'
 
 const ink = '#261a34',
@@ -134,28 +136,33 @@ export function title(c, h, t, top, bottom) {
   drawWorld(c, W, h, 264, 3, smallMotion ? 0 : t * 18, t, 0)
   const usable = h - bottom - top * 0.55
   const y = (p) => top * 0.55 + usable * p
-  for (let i = 0; i < 3; i++) {
-    const x = 104 + 88 * i
-    for (let j = 0; j < 2; j++) {
-      const shift = i === 1 ? 0.022 : 0
-      sprite(
-        c,
-        'enemy',
-        x + (j === 0 ? 8 : -6),
-        y(0.336 + j * 0.072 + shift),
-        j === 0 ? 40 : 52,
-        t + i * 1.7 + j,
-        j === 0 && i !== 1 ? 1 : 0,
-      )
+  // Pennant-shaped vanguard, with smaller troops behind its captains.
+  for (let row = 0; row < 4; row++) {
+    const n = 9 - (row % 2)
+    for (let i = 0; i < n; i++) {
+      const pos = i - (n - 1) / 2,
+        x = 192 + pos * 28
+      const py = y(0.32 + row * 0.026 + 0.006 * (4 - Math.abs(pos)))
+      sprite(c, 'enemy', x, py, 27 + row * 2, t + row * 0.4 + i * 0.15, (row + i) % 5 === 0 ? 1 : 0)
     }
   }
+  for (let i = -1; i <= 1; i++)
+    sprite(
+      c,
+      'enemy',
+      192 + i * 79,
+      y(0.448 - Math.abs(i) * 0.024),
+      i === 0 ? 55 : 46,
+      t + i * 0.4,
+      i === 0 ? 2 : 1,
+    )
   const heroY = y(0.704)
   for (let j = 0; j < 2; j++) {
     const p = (t * 1.3 + j * 0.5) % 1,
       py = heroY - 38 - (heroY - 38 - y(0.46)) * p
     c.save()
     c.globalAlpha = Math.min(1, (1 - p) * 6, p * 8)
-    drawSprite(c, 'shot', 192, Math.round(py), 27, t)
+    projectile(c, 192, Math.round(py), t, 0, heroY - py)
     c.restore()
   }
   gate(c, { type: 'add', value: 4 }, 104, y(0.59), 88, t)
@@ -198,19 +205,60 @@ function formation(c, s, v, t) {
   sprite(c, 'hero', x, y, size, t, primary)
 }
 
-function bridge(c, s, h, t, v, scroll) {
+function army(c, s, v, t) {
+  // Back-to-front marching blocks. The captain stays on the collision line;
+  // rows behind him are physical squad strength, not background scenery.
+  const pitch = (v.end - v.start) * 0.039
+  const groups = s.enemies.slice().sort((a, b) => a.y - b.y)
+  for (const e of groups) {
+    const x = v.x(e.lane),
+      y = v.y(e.y),
+      cols = e.columns || 1
+    const count = Math.max(0, strength(e) - 1)
+    const size = Math.min(v.dx * 0.86, [42, 38, 47, 42][e.kind], pitch * 1.12 + 19)
+    const spacing = Math.min(v.dx / cols, Math.max(20, pitch * 1.52))
+    const step = Math.min(pitch, spacing * 0.81)
+    const d = Math.min(spacing * 1.14, step * 1.59 + v.side * 4, 32)
+    for (let j = count - 1; j >= 0; j--) {
+      const row = Math.floor(j / cols),
+        col = j % cols
+      const phase = e.id * 0.38 + row * 0.54 + col * 0.25
+      const xx = x + (col - (cols - 1) / 2) * spacing + Math.sin(phase + t * 4) * 2
+      const yy = y - size * 0.39 - step * (row + 0.4) + Math.sin(phase + t * 7) * 1.6
+      if (yy < v.start - 26) continue
+      drawSprite(
+        c,
+        'enemy',
+        Math.round(xx),
+        Math.round(yy),
+        d,
+        t + phase,
+        (j + e.id) % 6 === 1 ? 1 : e.kind,
+        e.flash * 0.65,
+      )
+    }
+    sprite(c, 'enemy', x, y, size, t + e.id * 0.47, e.kind, e.flash)
+    if (e.hp < e.maxHp) {
+      rect(c, x - 13, y - size * 0.56, 26, 5, ink)
+      rect(c, x - 12, y - size * 0.56 + 1, (24 * e.hp) / e.maxHp, 3, '#ff5b64')
+    }
+  }
+}
+
+function bridge(c, s, h, t, v, scroll, shotAge) {
   const { road, a, cy, dx, x, y, end, side, turn } = v
   c.save()
   c.translate(W / 2, cy)
   c.rotate(a)
   // Extend scenery behind the HUD and beyond all four corners during turns.
   const diagonal = s.phase === 'turn'
-  const ww = diagonal ? 2 * Math.ceil(Math.hypot(h, W) / 2) + 120 : side > 0.5 ? h + 180 : W + 8
-  const hh = diagonal ? ww : side > 0.5 ? W + 8 : h + 180
+  const ww = diagonal ? 2 * Math.ceil(Math.hypot(h, W) / 2) + 120 : side > 0.5 ? h + 180 : W + 32
+  const hh = diagonal ? ww : side > 0.5 ? W + 32 : h + 180
   c.save()
   c.translate(-ww / 2, -hh / 2)
   drawWorld(c, ww, hh, road, s.lanes, scroll, t, (s.chapter + (turn > 0.5 ? 1 : 0)) % 4)
   c.restore()
+  light(c, s, v, t, scroll, ww, hh)
   if (s.phase === 'run') {
     const active = covered(s)
     const left = x(active[0]) - dx / 2,
@@ -227,33 +275,28 @@ function bridge(c, s, h, t, v, scroll) {
           arrow(c, x(s.player) + dir * (51 + Math.sin(6 * t) * 5), end, dir, 0.9)
       }
   }
-  for (const e of s.enemies) {
-    const size = Math.min(dx * 0.9, [46, 42, 55, 49][e.kind])
-    sprite(c, 'enemy', x(e.lane), y(e.y), size, t + e.id * 0.47, e.kind, e.flash)
-    if (e.hp < e.maxHp) {
-      rect(c, x(e.lane) - 13, y(e.y) - size * 0.56, 26, 5, ink)
-      rect(c, x(e.lane) - 12, y(e.y) - size * 0.56 + 1, (24 * e.hp) / e.maxHp, 3, '#ff5b64')
-    }
-  }
+  army(c, s, v, t)
   if (s.boss) {
     const maxSize = 140 - 28 * side
     const pos = Math.min(end - 0.86 * maxSize, y(s.boss.y)) + Math.sin(t * 4) * 6
     sprite(c, 'boss', 0, pos, maxSize, t, s.chapter % 4, s.boss.flash * 0.46)
   }
+  const rank = tier(s.power)
   for (const b of s.shots) {
-    const bx = x(b.lane),
-      by = y(b.y)
-    rect(c, bx - 2, by + 5, 4, 11, '#ffeb997d')
-    drawSprite(c, 'shot', bx, by, 24, t)
+    const by = y(b.y)
+    projectile(c, x(b.lane), by, t, rank, end - by)
   }
+  if (shotAge < 0.2) for (const lane of covered(s)) muzzle(c, x(lane), end - 23, t, rank, shotAge)
+  if (s.phase === 'boss') glow(c, 0, end, 56, '#ffa82c', 0.22)
   for (const g of s.gates) gate(c, g, x(g.lane), y(g.y), dx, t, a, Math.abs(s.player - g.lane) < 0.4)
   formation(c, s, v, t)
   c.restore()
 }
 
 export function renderer(c) {
+  const effect = storm(smallMotion)
   let particles = [],
-    shake = 0,
+    shotAge = 1,
     hurt = 0,
     notice = '',
     ttl = 0,
@@ -278,20 +321,29 @@ export function renderer(c) {
     ttl = duration
   }
   function event(s, h, top, bottom, e) {
+    if (e.type === 'shot') {
+      shotAge = 0
+      return
+    }
     const v = view(s, h, top, bottom)
     const big = e.boss || e.type === 'win'
     const by = big ? Math.min(v.end - 0.86 * (140 - 28 * v.side), v.y(e.y)) : v.y(e.y)
     const [x, y] = v.screen(big ? Math.random() * 44 - 22 : v.x(e.lane), by)
+    effect.add(e, x, y, v.screen(v.x(s.player), v.end - 24))
     const sparks = [gold, cream, '#ff922d', '#fff']
     switch (e.type) {
       case 'kill':
-        burst(x, y, 12, ['#a05cec', '#e4b7ff', '#6b409e', cream])
+        burst(x, y, 10, ['#a05cec', '#e4b7ff', '#6b409e', cream])
+        for (let i = 0; i < Math.min(e.lost - 1, 8); i++) {
+          const offset = (Math.random() - 0.5) * v.dx * 0.82
+          const [sx, sy] = v.screen(v.x(e.lane) + offset, by - (0.04 + 0.014 * i) * (v.end - v.start))
+          burst(sx, sy, 2, ['#d578f2', '#fff6bd'])
+        }
         break
       case 'hit':
         burst(x, y, e.tap ? 14 : 5, sparks)
         break
       case 'hurt':
-        shake = 0.18
         hurt = 0.28
         burst(x, y, 12, ['#ff5c51', '#ffbb81'])
         break
@@ -303,11 +355,9 @@ export function renderer(c) {
         tell(units[e.tier] + '!', 1.8)
         break
       case 'boss':
-        shake = 0.3
         tell('Boss! Schnell tippen!', 2.6)
         break
       case 'win':
-        shake = 0.38
         burst(x, y, 72, sparks)
         tell('Brücke erobert!', 1.45)
         break
@@ -316,13 +366,11 @@ export function renderer(c) {
   function draw(s, h, t, dt, top, bottom) {
     const v = view(s, h, top, bottom)
     c.save()
-    if (!smallMotion && shake > 0)
-      c.translate(
-        Math.round(shake * (Math.random() - 0.5) * 18),
-        Math.round(shake * (Math.random() - 0.5) * 18),
-      )
+    effect.camera(c, dt)
     scroll += dt * (s.phase === 'run' ? 48 : 11)
-    bridge(c, s, h, t, v, scroll)
+    bridge(c, s, h, t, v, scroll, shotAge)
+    shotAge += dt
+    effect.draw(c, h, dt)
     c.restore()
     particles = particles.filter((p) => {
       p.life -= dt
@@ -339,7 +387,6 @@ export function renderer(c) {
       rect(c, 0, 0, W, h, '#ff2232')
       c.restore()
     }
-    shake -= dt
     hurt -= dt
     ttl -= dt
     const clock = s.chapterTime
