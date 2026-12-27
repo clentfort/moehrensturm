@@ -1,5 +1,8 @@
 import { create, step, steer, tap, tier, TIERS } from './engine.js'
-import { renderer, title, aimedLane } from './scene.js'
+import { renderer, title } from './scene.js'
+import { aimedLane } from './camera.js'
+import { flightLane } from './airship.js'
+import { dialogue, cue } from './dialogue.js'
 import { compact, units } from './format.js'
 import { logo } from './logo.js'
 import { play, unlock, soundtrack, silence, sleep } from './audio.js'
@@ -28,6 +31,13 @@ try {
 let state = saved?.game || create(),
   enabled = saved?.sound ?? true
 state.exponent ??= 0
+if (state.flight) state.flight.hold = false
+const speeds = [0.55, 0.75, 1]
+state.speed = speeds.includes(state.speed) ? state.speed : 0.75
+const chapters = saved?.chapters ?? {}
+let stories = saved?.stories ?? true
+let storyID = saved?.storyID ?? null,
+  storyPage = saved?.storyPage ?? 0
 let mode = !saved?.game ? 'title' : state.phase === 'dead' ? 'dead' : 'paused'
 let musical = saved?.music ?? enabled,
   seen = saved?.seen ?? false
@@ -45,19 +55,74 @@ let height,
   scale,
   scene = renderer(ctx)
 let pointer = null,
+  lastPoint,
   last = 0,
   time = 0,
   pending = 0,
   saveTime = 0,
   restart = 0
 const dt = 1 / 60
+const speech = dialogue($('#story'), reduced.matches, finishScene)
+function showScene(id) {
+  if (!id || !stories || chapters[id] || mode !== 'play') return
+  if (storyID !== id) storyPage = 0
+  storyID = id
+  mode = 'story'
+  pointer = null
+  if (state.flight) state.flight.hold = false
+  pending = 0
+  silence()
+  refresh()
+  speech.start(id, state, storyPage)
+  save()
+}
+function finishScene(id) {
+  if (mode !== 'story') return
+  chapters[id] = true
+  storyID = null
+  storyPage = 0
+  mode = 'play'
+  last = performance.now()
+  if (enabled || musical) unlock()
+  refresh()
+  save()
+  draw(0)
+}
+$('#pace').onclick = () => {
+  state.speed = speeds[(speeds.indexOf(state.speed) + 1) % speeds.length]
+  refresh()
+  save()
+}
+$('#camera').onclick = () => {
+  state.flat = !state.flat
+  draw(0)
+  refresh()
+  save()
+}
+$('#stories').onclick = () => {
+  stories = !stories
+  if (!stories) storyID = null
+  refresh()
+  save()
+}
 function save() {
   try {
     const page = mode === 'intro' ? backTo : mode
+    if (mode === 'story') storyPage = speech.page()
     record(book, state)
     localStorage.setItem(
       key,
-      JSON.stringify({ game: page === 'title' ? null : state, sound: enabled, music: musical, seen, book }),
+      JSON.stringify({
+        game: page === 'title' ? null : state,
+        sound: enabled,
+        music: musical,
+        seen,
+        book,
+        chapters,
+        stories,
+        storyID,
+        storyPage,
+      }),
     )
     persistent = true
   } catch {
@@ -71,16 +136,21 @@ function refresh() {
   frame.dataset.mode = mode
   sound.setAttribute('aria-pressed', String(enabled))
   music.setAttribute('aria-pressed', String(musical))
-  if (mode === 'play' || mode === 'title' || mode === 'intro') return
+  if (mode === 'play' || mode === 'title' || mode === 'intro' || mode === 'story') return
+  $('#pace').textContent = `Tempo\n${Math.round(state.speed * 100)} %`
+  $('#camera').textContent = `Kamera\n${state.flat ? 'Oben' : 'Schulter'}`
+  $('#stories').textContent = `Dialoge\n${stories ? 'An' : 'Aus'}`
   const dead = mode === 'dead',
     rank = tier(state.power)
   $('h2').textContent = dead ? 'Plattgematscht!' : 'Pause'
   $('#stats').textContent = `Brücke ${state.chapter + 1} · ${state.kills.toLocaleString('de-DE')} besiegt`
   $('#instructions').textContent = dead
     ? 'Rote Spuren sofort verteidigen! Ein Tor heilt ein Herz.'
-    : state.boss
-      ? 'Sobald der Boss ausholt: dreimal schnell tippen, um den Schlag zu blocken.'
-      : 'Jeder Durchbruch kostet ein Viertelherz. Rote Sprinter kosten ein ganzes Herz! Tore heilen dich.'
+    : state.flight
+      ? 'Hoch und runter ziehen. Halten fängt Kisten, loslassen feuert auf Minen.'
+      : state.boss
+        ? 'Sobald der Boss ausholt: dreimal schnell tippen, um den Schlag zu blocken.'
+        : 'Jeder Durchbruch kostet ein Viertelherz. Rote Sprinter kosten ein ganzes Herz! Tore heilen dich.'
   $('#save').textContent = persistent ? 'Auf diesem Gerät gespeichert' : 'Speichern nicht verfügbar'
   $('#start span').textContent = dead ? 'Nochmal' : 'Weiter'
   $('#caption').textContent = dead
@@ -95,9 +165,9 @@ function resize() {
   const style = getComputedStyle(frame)
   top = Math.round(parseFloat(style.getPropertyValue('--top')) * scale) || 0
   bottom = Math.round(parseFloat(style.getPropertyValue('--bottom')) * scale) || 0
-  canvas.width = 768
-  canvas.height = Math.round(height * 2)
-  ctx.scale(2, 2)
+  // Render the actual pixel grid; CSS scales it once for high-DPI phones.
+  canvas.width = 384
+  canvas.height = Math.round(height)
   ctx.imageSmoothingEnabled = false
   draw(0)
 }
@@ -136,9 +206,9 @@ function begin() {
   }
   if (enabled || musical) unlock()
   if (mode === 'dead') {
-    const elapsed = state.elapsed
+    const { elapsed, flat, speed } = state
     state = create(Math.floor(1 + Math.random() * 1e9))
-    state.elapsed = elapsed
+    Object.assign(state, { elapsed, flat, speed })
     scene = renderer(ctx)
   }
   mode = 'play'
@@ -148,11 +218,14 @@ function begin() {
   refresh()
   save()
   fx('start')
+  showScene(storyID || (state.chapter === 0 && state.chapterTime < 1 ? 'opening' : null))
 }
 function hold() {
   silence()
   if (mode === 'title' || mode === 'paused' || mode === 'intro') return
-  if (mode === 'play') {
+  if (mode === 'play' || mode === 'story') {
+    if (mode === 'story') storyPage = speech.page()
+    if (state.flight) state.flight.hold = false
     mode = 'paused'
     pointer = null
     fx('pause')
@@ -162,7 +235,13 @@ function hold() {
   refresh()
 }
 function aim(e) {
+  lastPoint = { clientX: e.clientX, clientY: e.clientY }
   const box = frame.getBoundingClientRect()
+  if (state.flight) {
+    state.flight.hold = true
+    steer(state, flightLane((e.clientY - box.top) * scale, height, top, bottom))
+    return
+  }
   steer(
     state,
     aimedLane(state, height, top, bottom, (e.clientX - box.left) * scale, (e.clientY - box.top) * scale),
@@ -185,6 +264,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (e.pointerId === pointer && mode === 'play') aim(e)
 })
 canvas.addEventListener('lostpointercapture', () => {
+  if (state.flight) state.flight.hold = false
   pointer = null
 })
 canvas.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -214,6 +294,29 @@ sound.onclick = () => {
 }
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey || journal.open) return
+  if (mode === 'story') {
+    if (['Escape', 'Enter', ' '].includes(e.key)) {
+      e.preventDefault()
+      if (!e.repeat) e.key === 'Escape' ? speech.skip() : speech.advance()
+    }
+    return
+  }
+  if (mode === 'play' && state.flight) {
+    if (['ArrowLeft', 'ArrowRight', 'a', 'd'].includes(e.key)) {
+      e.preventDefault()
+      return
+    }
+    if (['ArrowUp', 'ArrowDown', 'w', 's'].includes(e.key)) {
+      e.preventDefault()
+      steer(state, state.flight.target + (['ArrowUp', 'w'].includes(e.key) ? -1 : 1))
+      return
+    }
+    if (e.key === ' ') {
+      e.preventDefault()
+      state.flight.hold = true
+      return
+    }
+  }
   if (mode === 'intro') {
     if (!e.repeat && ['Escape', 'Enter', ' '].includes(e.key)) {
       e.preventDefault()
@@ -238,6 +341,9 @@ window.addEventListener('keydown', (e) => {
     const relative = (direction - (state.chapter % 4) + 4) % 4
     if (relative % 2 === 0) steer(state, state.target + relative - 1)
   }
+})
+window.addEventListener('keyup', (e) => {
+  if (state.flight && e.key === ' ') state.flight.hold = false
 })
 function background() {
   if (mode === 'intro') {
@@ -270,7 +376,9 @@ function frameTick(now) {
     requestAnimationFrame(frameTick)
     return
   }
-  if (mode === 'intro') {
+  if (mode === 'story') {
+    speech.tick(delta)
+  } else if (mode === 'intro') {
     // Follow Web Audio, but never block the movie on a denied audio session.
     const clock = useClock ? soundtrack('intro', 0) : undefined
     if (clock !== undefined) {
@@ -289,11 +397,17 @@ function frameTick(now) {
   } else if (mode === 'play' || mode === 'title') {
     time += delta
     if (mode === 'play') {
-      if (musical) soundtrack(state.boss ? 'boss' : state.convoy ? 'rush' : 'run', weather(state))
+      if (musical)
+        soundtrack(state.boss ? 'boss' : state.convoy || state.flight ? 'rush' : 'run', weather(state))
       pending += delta
       while (pending >= dt && mode === 'play') {
         pending -= dt
-        for (const e of step(state, dt)) {
+        const airborne = !!state.flight
+        const events = step(state, dt, state.speed)
+        if (airborne !== !!state.flight && pointer !== null) aim(lastPoint)
+        let episode
+        for (const e of events) {
+          episode ||= cue(state, e)
           const medal = record(book, state, e)
           if (medal) scene.award(medal)
           scene.event(state, height, top, bottom, e)
@@ -307,6 +421,7 @@ function frameTick(now) {
             refresh()
           }
         }
+        if (episode) showScene(episode)
       }
       saveTime += delta
       if (saveTime >= 2) {

@@ -351,10 +351,148 @@ h2 {
 #game {
   touch-action: none;
 }
+#spoken,
 #narration {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+#frame[data-mode='story'] > :not(#game, #story),
+#frame:not([data-mode='story']) #story,
+#frame[data-mode='story']::after {
+  display: none;
+}
+#story {
+  position: absolute;
+  inset: 0;
+  background: #130b26dc;
+  z-index: 5;
+}
+#next {
+  position: absolute;
+  inset: 0;
+  background: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  padding-top: 7cqw;
+}
+#pass {
+  background: #352847;
+  position: absolute;
+  right: 4cqw;
+  top: calc(3cqw + var(--top));
+  font-size: 5.7cqw;
+  line-height: 1;
+  padding: 2.5cqw 3.4cqw;
+  border: 2px solid #fff4cf66;
+  box-shadow: 0 3px #20152c77;
+  z-index: 1;
+}
+#chapter {
+  font-size: 8cqw;
+  line-height: 1;
+  color: #ffdd79;
+  margin-bottom: 3cqw;
+  text-shadow: 0 0.7cqw #a14c32;
+}
+#next canvas {
+  width: 93%;
+  image-rendering: pixelated;
+  box-shadow:
+    0 0 0 0.75cqw #ffcc64,
+    0 0 0 1.65cqw #170f2b;
+}
+#panel {
+  position: relative;
+  width: 93%;
+  height: 51cqw;
+  background: #2d1f42;
+  text-align: left;
+  padding: 9cqw 4cqw 4cqw;
+  box-shadow:
+    0 0 0 0.75cqw #ffcc64,
+    0 1cqw 0 1.65cqw #170f2b,
+    inset 0 0 0 1.2cqw #734870;
+  line-height: 1.04;
+  font-size: 6.7cqw;
+}
+#speaker {
+  position: absolute;
+  left: 4cqw;
+  top: -4.7cqw;
+  color: #331e3b;
+  background: #ffcf5c;
+  font-size: 7.6cqw;
+  padding: 1cqw 3cqw;
+  box-shadow:
+    0 1cqw #ae563c,
+    0 0 0 0.85cqw #281335;
+}
+#number,
+#more {
+  position: absolute;
+  right: 4cqw;
+  font-size: 5.2cqw;
+  color: #cab6d2;
+}
+#number {
+  top: 3cqw;
+}
+#more {
+  bottom: 3cqw;
+  color: #ffda69;
+}
+#options {
+  display: flex;
+  gap: 1.6cqw;
+  margin-top: 3cqw;
+}
+#options button {
+  flex: 1;
+  background: #513968;
+  box-shadow:
+    0 1cqw #20162d,
+    inset 0 0.6cqw #82618d;
+  font-size: 5.1cqw;
+  line-height: 1.05;
+  white-space: pre-line;
+  min-height: 13cqw;
+  color: #ffdf85;
+}
+@container (aspect-ratio > .53) {
+  #card {
+    padding: 3cqw;
+    font-size: 5.6cqw;
+    top: 44%;
+  }
+  #card h2 {
+    margin-bottom: 1cqw;
+  }
+  #stats {
+    margin-bottom: 2cqw;
+  }
+  #instructions {
+    padding-top: 2cqw;
+  }
+  #save {
+    margin-top: 2cqw;
+  }
+  #panel {
+    height: 44cqw;
+    font-size: 6.2cqw;
+  }
+  #next canvas {
+    width: 84%;
+  }
+  #next {
+    padding-top: 12cqw;
+  }
+}
+#game {
+  image-rendering: pixelated;
 }

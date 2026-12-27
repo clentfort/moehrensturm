@@ -1,3 +1,4 @@
+import { strip } from './vista.js'
 const INK = '#241735',
   RED = '#ff3344',
   GOLD = '#ffc450',
@@ -58,18 +59,18 @@ export function line(c, s, v, t, reduced) {
     if (bot > top) {
       c.globalAlpha = 0.1 + 0.14 * pulse + (d.r ? 0.06 : 0)
       c.fillStyle = RED
-      c.fillRect(x0 + 2, top, w - 4, bot - top)
+      strip(c, v, x0 + 2, x0 + w - 2, top, bot, RED)
       c.globalAlpha = 0.5 + 0.4 * pulse
       for (let y = top; y < bot; y += 8) {
-        c.fillRect(x0 + 2, y, 2, 4)
-        c.fillRect(x0 + w - 4, y, 2, 4)
+        c.fillRect((x0 + 2) * v.scaleAt(y), y, 2, 4)
+        c.fillRect((x0 + w - 4) * v.scaleAt(y), y, 2, 4)
       }
       const off = reduced ? 0 : (t * 70) % 22
       c.fillStyle = d.r ? CREAM : RED
       for (let y = top - 22 + off; y < bot - 10; y += 22) {
         if (y < top) continue
         c.globalAlpha = Math.min(1, (bot - y) / 60 + 0.35) * (0.7 + 0.3 * pulse)
-        chevron(c, cx, px(y))
+        chevron(c, cx * v.scaleAt(y), px(y))
       }
     }
     // barrier hit-light

@@ -1,3 +1,4 @@
+import { strip } from './vista.js'
 import { glow } from './storm.js'
 import { names, empowered } from './expedition.js'
 
@@ -37,30 +38,31 @@ function split(c, s, v, t) {
     front = v.y(f.y),
     mid = v.dx * 0.48
   const left = f.left === 'ice',
-    origin = v.start - 140
+    origin = v.start
   for (const sign of [-1, 1]) {
     const cold = sign === -1 ? left : !left
     const center = (sign * (v.road / 2 + mid)) / 2,
       width = v.road / 2 - mid
     const color = cold ? '#57eaff' : '#ff6234'
-    r(c, center - width / 2, origin, width, front - origin, cold ? '#327dda66' : '#e32c254d')
+    strip(c, v, center - width / 2, center + width / 2, origin, front, cold ? '#327dda66' : '#e32c254d')
     const rail = sign * (mid - 5)
-    r(c, rail - 8, origin, 16, front - origin, ink)
-    r(c, rail - 5, origin, 10, front - origin, '#8e4a36')
-    r(c, rail - 4, origin, 4, front - origin, '#eead63')
+    strip(c, v, rail - 8, rail + 8, origin, front, ink)
+    strip(c, v, rail - 5, rail + 5, origin, front, '#8e4a36')
+    strip(c, v, rail - 4, rail, origin, front, '#eead63')
     for (let i = front - 11; i > origin; i -= 55) {
-      r(c, rail - 9, i - 9, 18, 18, ink)
-      r(c, rail - 6, i - 6, 12, 12, '#8e4a36')
-      r(c, rail - 4, i - 4, 8, 7, '#ffc075')
-      glow(c, rail, i, 22, color, 0.6)
+      const post = rail * v.scaleAt(i)
+      r(c, post - 9, i - 9, 18, 18, ink)
+      r(c, post - 6, i - 6, 12, 12, '#8e4a36')
+      r(c, post - 4, i - 4, 8, 7, '#ffc075')
+      glow(c, post, i, 22, color, 0.6)
     }
-    for (let y = front - 25; y > v.start - 70; y -= 88) {
+    for (let y = front - 25; y > v.start; y -= 88) {
       for (let j = 0; j < 5; j++)
-        for (const a of [-1, 1]) r(c, center - 4 + a * j * 4, y + j * 3, 8, 4, color + 'a0')
+        for (const a of [-1, 1]) r(c, center * v.scaleAt(y) - 4 + a * j * 4, y + j * 3, 8, 4, color + 'a0')
     }
-    const sy = Math.min(front - 28, v.y(0.58))
+    const sy = Math.min(Math.max(v.start + 28, front - 28), v.y(0.58))
     c.save()
-    c.translate(center, sy)
+    c.translate(center * Math.max(0.78, v.scaleAt(sy)), sy)
     c.rotate(-v.a)
     const w = Math.min(109, width - 4)
     board(c, 0, 0, w, 64, cold ? '#127cab' : '#ae3125', cold ? '#76f5ff' : '#ffbe53')
@@ -68,7 +70,7 @@ function split(c, s, v, t) {
     word(c, 0, 12, cold ? 'Volles Leben' : 'Risiko ×2', 21, w - 10, cold ? '#afffff' : '#ffe396')
     c.restore()
   }
-  r(c, -mid + 10, origin, mid * 2 - 20, front - origin, '#143047')
+  strip(c, v, -mid + 10, mid - 10, origin, front, '#143047')
   for (let i = 0; i < 32; i++) {
     const y = front - ((t * 65 + i * 49) % 900)
     if (y < origin) continue
@@ -94,13 +96,14 @@ function wall(c, s, v, t) {
     }
   }
   if (s.route.aim >= 0 && s.route.progress > 0) {
-    const x = v.x(s.route.aim)
-    r(c, x - 4, y, 8, v.end - y, '#ffb8258c')
-    r(c, x - 1, y, 2, v.end - y, '#fff8ab')
+    const x = v.x(s.route.aim, 0.52)
+    const base = v.x(s.route.aim)
+    strip(c, v, base - 4, base + 4, y, v.end, '#ffb8258c')
+    strip(c, v, base - 1, base + 1, y, v.end, '#fff8ab')
     glow(c, x, y, 64, '#ffd12a', s.route.progress * 0.75)
   }
   for (const lane of [0, (s.lanes - 1) / 2, s.lanes - 1]) {
-    const x = v.x(lane),
+    const x = v.x(lane, 0.52),
       locked = s.route.locks.includes(lane)
     c.save()
     c.translate(x, y)
@@ -131,13 +134,20 @@ function rings(c, s, v, t) {
       b = list[j]
     for (let i = 1; i < 6; i++) {
       const u = i / 6
-      r(c, v.x(a.lane + (b.lane - a.lane) * u) - 2, v.y(a.y + (b.y - a.y) * u) - 2, 4, 4, '#fff78ec4')
+      r(
+        c,
+        v.x(a.lane + (b.lane - a.lane) * u, a.y + (b.y - a.y) * u) - 2,
+        v.y(a.y + (b.y - a.y) * u) - 2,
+        4,
+        4,
+        '#fff78ec4',
+      )
     }
   }
   for (const g of list) {
-    const x = v.x(g.lane),
+    const x = v.x(g.lane, g.y),
       y = v.y(g.y),
-      w = v.side > 0.5 ? 35 : Math.min(48, v.dx + 1)
+      w = (v.side > 0.5 ? 33 : Math.min(48, v.dx + 1)) * (0.48 + 0.52 * v.scaleAt(y))
     c.save()
     c.translate(x, y)
     c.rotate(-v.a)
@@ -171,10 +181,11 @@ export function roadFX(c, s, v, t) {
 export function ammunition(c, s, v, t) {
   const shell = s.volley
   if (!shell) return
-  const x = v.x(shell.lane),
+  const x = v.x(shell.lane, shell.y),
     y = v.y(shell.y)
   c.save()
   c.translate(x, y)
+  c.rotate(-Math.atan2(v.x(shell.lane) - x, v.end - y))
   const color = { 1: '#ff7434', 3: '#bd60ff', 4: '#ff8743', 5: '#50eeff', 7: '#ff3212' }[shell.unit]
   if (shell.charge > 0) {
     for (let i = 23; i < v.end - y; i += 12) r(c, -1, i, 3, 7, '#ff6747b3')
@@ -205,9 +216,9 @@ export function prompt(s) {
       : 'Tippe auf die +1-Spur!'
   if (s.fork) return 'Seite wählen · Mitte gesperrt'
   if (s.route?.type === 'dead')
-    return `Auf die Schlösser zielen!  ${Math.ceil(s.route.until - s.chapterTime)} s`
+    return `Auf die Schlösser zielen!  ${Math.ceil((s.route.until - s.chapterTime) / (s.speed || 1))} s`
   if (s.buff && empowered(s, s.buff.type))
-    return names[s.buff.type] + '  ' + Math.ceil(s.buff.until - s.chapterTime) + ' s'
+    return names[s.buff.type] + '  ' + Math.ceil((s.buff.until - s.chapterTime) / (s.speed || 1)) + ' s'
   if (s.route) return s.route.type === 'ice' ? 'Eisfurt · Zeitlupe' : 'Glutpass · Doppelte Beute'
   if (s.volley && s.chapterTime < 13) return 'Schieß das Geschoss ab!'
   return ''

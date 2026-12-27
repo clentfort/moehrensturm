@@ -1,3 +1,6 @@
+import { drawFlight } from './airship.js'
+import { view } from './camera.js'
+import { landscape, strip } from './vista.js'
 import { roadFX, ammunition, prompt } from './crossroads.js'
 import { names, weather, empowered, talents, sheltered } from './expedition.js'
 import { line, warnings } from './peril.js'
@@ -16,42 +19,6 @@ const pi = Math.PI,
   W = 384
 const smallMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
-const smooth = (p) => p * p * (3 - 2 * p)
-
-// One local coordinate system per bridge: x across lanes, y towards the archer.
-// Only the camera rotates; all lettering stays upright.
-function view(s, h, top, bottom) {
-  const cy = (h + top + 65 - bottom) / 2
-  const full = h - top - bottom - 65
-  const turn = s.phase === 'turn' ? smooth(clamp((s.turnTime - 0.18) / 1.15, 0, 1)) : 0
-  const a = (((s.chapter % 4) + turn) * pi) / 2
-  const side = Math.abs(Math.sin(a))
-  const road = Math.round(264 + (Math.min(396, full - 76) - 264) * side)
-  const length = full + (W - full) * side
-  const start = -length / 2 + 24,
-    end = length / 2 - (110 - 39 * side)
-  const dx = road / s.lanes
-  return {
-    a,
-    cy,
-    road,
-    side,
-    start,
-    end,
-    dx,
-    turn,
-    x: (lane) => (lane - (s.lanes - 1) / 2) * dx,
-    y: (p) => start + (end - start) * p,
-    screen: (x, y) => [W / 2 + x * Math.cos(a) - y * Math.sin(a), cy + x * Math.sin(a) + y * Math.cos(a)],
-  }
-}
-
-export function aimedLane(s, h, top, bottom, x, y) {
-  const v = view(s, h, top, bottom)
-  const across = (x - W / 2) * Math.cos(v.a) + (y - v.cy) * Math.sin(v.a)
-  return clamp(Math.floor(across / v.dx + s.lanes / 2), 0, s.lanes - 1)
-}
-
 function rect(c, x, y, w, h, color) {
   c.fillStyle = color
   c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h))
@@ -97,7 +64,7 @@ function gate(c, g, x, y, dx, t, a = 0, chosen = false) {
       : g.type === 'mul'
         ? ['#30caff', '#1670ec', '#a1faff']
         : ['#93ed3b', '#29ae4d', '#e4ff91'])
-  const w = Math.round(clamp(dx - 7, 33, 80)),
+  const w = Math.round(clamp(dx - 6, 27, 80)),
     h = Math.round(clamp(w * 0.74, 36, 54))
   const half = Math.floor(w / 2),
     hh = Math.floor(h / 2)
@@ -196,7 +163,7 @@ export function title(c, h, t, top, bottom) {
 
 function formation(c, s, v, t) {
   const primary = tier(s.power),
-    size = clamp(v.dx * 0.91, 38, primary ? 72 : 60)
+    size = v.depth ? clamp(v.dx * 1.03, 52, 94 - 22 * v.side) : clamp(v.dx * 0.91, 38, primary ? 72 : 60)
   const x = v.x(s.player),
     y = v.end
   const count = Math.min(
@@ -212,7 +179,7 @@ function formation(c, s, v, t) {
       half = ((n - 1) * spacing) / 2,
       limit = v.road / 2 - 12 - half
     const xx = clamp(x, -limit, limit) + col * spacing - half
-    const yy = y + size * 0.37 + 10 + row * 20 - v.side * 2
+    const yy = y + size * 0.34 + 8 + row * 18 - v.side * 12
     sprite(c, 'hero', xx, yy, 22, t + col * 0.25, primary)
   }
   if (s.width > 1)
@@ -229,12 +196,15 @@ function army(c, s, v, t) {
   const pitch = (v.end - v.start) * 0.039
   const groups = s.enemies.slice().sort((a, b) => Number(!!a.raider) - Number(!!b.raider) || a.y - b.y)
   for (const e of groups) {
-    const x = v.x(e.lane),
+    const x = v.x(e.lane, e.y),
       y = v.y(e.y),
       cols = e.columns || 1
     const count = Math.max(0, strength(e) - 1)
-    const size = Math.min(v.dx * 0.86, [42, 38, 47, 42][e.kind], pitch * 1.12 + 19)
-    const spacing = Math.min(v.dx / cols, Math.max(20, pitch * 1.52))
+    const scale = v.scaleAt(y)
+    const size = v.depth
+      ? Math.min(v.dx * 0.91, 60 - 11 * v.side) * (0.22 + 0.78 * scale)
+      : Math.min(v.dx * 0.86, [42, 38, 47, 42][e.kind], pitch * 1.12 + 19)
+    const spacing = scale * Math.min(v.dx / cols, Math.max(20, pitch * 1.52))
     const step = Math.min(pitch, spacing * 0.81)
     const d = Math.min(spacing * 1.14, step * 1.59 + v.side * 4, 32)
     for (let j = count - 1; j >= 0; j--) {
@@ -243,11 +213,11 @@ function army(c, s, v, t) {
       const phase = e.id * 0.38 + row * 0.54 + col * 0.25
       const xx = x + (col - (cols - 1) / 2) * spacing + Math.sin(phase + t * 4) * 2
       const yy = y - size * 0.39 - step * (row + 0.4) + Math.sin(phase + t * 7) * 1.6
-      if (yy < v.start - 26) continue
+      if (yy < v.start - 16) continue
       drawSprite(
         c,
         e.unit != null && (j + e.id) % 3 !== 0 ? 'soldier' : 'enemy',
-        Math.round(xx),
+        Math.round((xx * v.scaleAt(yy)) / scale),
         Math.round(yy),
         d,
         t + phase,
@@ -301,21 +271,24 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
   const diagonal = s.phase === 'turn'
   const ww = diagonal ? 2 * Math.ceil(Math.hypot(h, W) / 2) + 120 : side > 0.5 ? h + 180 : W + 32
   const hh = diagonal ? ww : side > 0.5 ? W + 32 : h + 180
-  c.save()
-  c.translate(-ww / 2, -hh / 2)
-  drawWorld(c, ww, hh, road, s.lanes, scroll, t, (weather(s) + (turn > 0.5 ? 1 : 0)) % 4)
-  c.restore()
-  light(c, s, v, t, scroll, ww, hh)
+  if (v.depth) landscape(c, v, s, weather(s), t, scroll)
+  else {
+    c.save()
+    c.translate(-ww / 2, -hh / 2)
+    drawWorld(c, ww, hh, road, s.lanes, scroll, t, (weather(s) + (turn > 0.5 ? 1 : 0)) % 4)
+    c.restore()
+    light(c, s, v, t, scroll, ww, hh)
+  }
   if (s.phase === 'run') {
     const active = sheltered(s) ? [Math.round(s.player)] : covered(s)
     const left = x(active[0]) - dx / 2,
       right = left + dx * active.length
-    rect(c, left, -hh / 2, right - left, hh / 2 + end, '#fff09135')
-    for (const edge of [left, right - 2]) rect(c, edge, -hh / 2, 2, hh / 2 + end, '#ffffb780')
+    strip(c, v, left, right, v.start, end, '#fff09135')
+    for (const edge of [left, right - 2]) strip(c, v, edge, edge + 2, v.start, end, '#ffffb780')
     line(c, s, v, t, smallMotion)
     if (s.elapsed < s._guardUntil || empowered(s, 'guard')) {
-      rect(c, -road / 2, y(0.7) - 3, road, 6, '#86ffff')
-      rect(c, -road / 2, y(0.7) + 3, road, end - y(0.7), '#29d8ff52')
+      strip(c, v, -road / 2, road / 2, y(0.7) - 3, y(0.7) + 3, '#86ffff')
+      strip(c, v, -road / 2, road / 2, y(0.7) + 3, end, '#29d8ff52')
     }
     if (s.chapter === 0 && s.chapterTime < 4)
       for (const dir of [-1, 1]) {
@@ -327,7 +300,7 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
   army(c, s, v, t)
   ammunition(c, s, v, t)
   if (s.boss) {
-    const maxSize = 140 - 28 * side
+    const maxSize = (140 - 28 * side) * (v.depth ? 0.88 + 0.48 * s.boss.y : 1)
     const pos = Math.min(end - 0.86 * maxSize, y(s.boss.y)) + Math.sin(t * 4) * 6
     if (s.boss.windup > 0) {
       glow(c, 0, pos, 160, '#ff1700', 0.85)
@@ -338,17 +311,28 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
       c.stroke()
       rect(c, -22, pos, 44, end - pos, '#ff22423d')
     }
-    sprite(c, 'boss', 0, pos, maxSize, t, s.chapter % 4, s.boss.flash * 0.46)
+    const role = s.chapter % 4
+    sprite(c, role === 2 ? 'soldier' : 'boss', 0, pos, maxSize, t, [0, 2, 1, 3][role], s.boss.flash * 0.46)
   }
   const rank = tier(s.power)
   for (const b of s.shots) {
     const by = y(b.y)
-    projectile(c, x(b.lane), by, t, rank, end - by)
+    const bx = x(b.lane, b.y)
+    if (v.depth) {
+      c.save()
+      c.translate(bx, by)
+      c.rotate(-Math.atan2(x(b.lane) - bx, end - by))
+      const z = 0.42 + 0.58 * v.scaleAt(by)
+      c.scale(z, z)
+      projectile(c, 0, 0, t, rank, (end - by) / z)
+      c.restore()
+    } else projectile(c, bx, by, t, rank, end - by)
   }
   if (shotAge < 0.2) for (const lane of covered(s)) muzzle(c, x(lane), end - 23, t, rank, shotAge)
   if (s.phase === 'boss') glow(c, 0, end, 56, '#ffa82c', 0.22)
   if (!s.convoy)
-    for (const g of s.gates) gate(c, g, x(g.lane), y(g.y), dx, t, a, Math.abs(s.player - g.lane) < 0.4)
+    for (const g of s.gates)
+      gate(c, g, x(g.lane, g.y), y(g.y), dx * v.scaleAt(y(g.y)), t, a, Math.abs(s.player - g.lane) < 0.4)
   formation(c, s, v, t)
   if (s.phase === 'run') warnings(c, s, v, t, smallMotion)
   c.restore()
@@ -385,6 +369,7 @@ export function renderer(c) {
     ttl = duration
   }
   function event(s, h, top, bottom, e) {
+    if (s.flight) return
     if (e.type === 'heartbeat') return
     if (e.type === 'shot') {
       shotAge = 0
@@ -393,7 +378,7 @@ export function renderer(c) {
     const v = view(s, h, top, bottom)
     const big = e.boss || e.type === 'win'
     const by = big ? Math.min(v.end - 0.86 * (140 - 28 * v.side), v.y(e.y)) : v.y(e.y)
-    const [x, y] = v.screen(big ? Math.random() * 44 - 22 : v.x(e.lane), by)
+    const [x, y] = v.screen(big ? Math.random() * 44 - 22 : v.x(e.lane, e.y), by)
     effect.add(e, x, y, v.screen(v.x(s.player), v.end - 24))
     const sparks = [gold, cream, '#ff922d', '#fff']
     switch (e.type) {
@@ -425,11 +410,14 @@ export function renderer(c) {
       case 'parry':
         burst(x, y, 20, sparks)
         break
+      case 'landing':
+        tell(e.boxes === 3 ? 'Alle Kisten! ×2' : e.boxes + ' / 3 Kisten gerettet', 2)
+        break
       case 'kill':
         burst(x, y, 10, ['#a05cec', '#e4b7ff', '#6b409e', cream])
         for (let i = 0; i < Math.min(e.lost - 1, 8); i++) {
           const offset = (Math.random() - 0.5) * v.dx * 0.82
-          const [sx, sy] = v.screen(v.x(e.lane) + offset, by - (0.04 + 0.014 * i) * (v.end - v.start))
+          const [sx, sy] = v.screen(v.x(e.lane, e.y) + offset, by - (0.04 + 0.014 * i) * (v.end - v.start))
           burst(sx, sy, 2, ['#d578f2', '#fff6bd'])
         }
         break
@@ -483,6 +471,11 @@ export function renderer(c) {
     }
   }
   function draw(s, h, t, dt, top, bottom) {
+    if (s.flight) {
+      drawFlight(c, s, h, top, bottom, smallMotion)
+      drawHUD(c, s, t, top)
+      return
+    }
     const v = view(s, h, top, bottom)
     c.save()
     effect.camera(c, dt)

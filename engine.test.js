@@ -225,7 +225,8 @@ test('far-future enemy health, gate rewards and power stay finite', () => {
   s.elapsed = 180;
   s.chapter = 10_000;
   s.power = 1e279;
-  for (let i = 0; i < 60 * 350; i++) {
+  // Include two 14-second cargo flights earned on the gold trails.
+  for (let i = 0; i < 60 * 378; i++) {
     if (s.gates.length) choose(s, 'mul');
     step(s, dt);
     if (i % 60 !== 0) continue;

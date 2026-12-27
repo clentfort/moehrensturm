@@ -11,7 +11,7 @@
     <title>Möhrensturm</title>
     <link rel="preload" as="font" href="./jersey.woff2" type="font/woff2" crossorigin />
     <link rel="icon" href="./carrot.svg" />
-    <link rel="stylesheet" href="./style.css?v=4" />
+    <link rel="stylesheet" href="./style.css?v=5" />
   </head>
   <body>
     <main id="frame" data-mode="title">
@@ -58,6 +58,11 @@
         <h2></h2>
         <div id="stats"></div>
         <div id="instructions"></div>
+        <div id="options">
+          <button id="pace"></button>
+          <button id="camera"></button>
+          <button id="stories"></button>
+        </div>
         <small id="save"></small>
       </div>
       <div id="action">
@@ -67,6 +72,18 @@
         </button>
         <div id="caption" aria-live="polite">Tippen oder ziehen zum Steuern</div>
       </div>
+      <section id="story" aria-label="Zwischenszene">
+        <button id="pass">Überspringen »</button>
+        <button id="next" aria-label="Dialog weiter">
+          <span id="chapter"></span>
+          <canvas width="384" height="240"></canvas>
+          <span id="panel"
+            ><span id="speaker"></span><span id="number"></span> <span id="words" aria-hidden="true"></span
+            ><span id="more">Weiter ▼</span>
+          </span>
+        </button>
+        <div id="spoken" aria-live="polite"></div>
+      </section>
       <dialog id="journal" aria-labelledby="jh">
         <button id="close" aria-label="Schließen">×</button>
         <h2 id="jh">Feldbuch</h2>
@@ -85,27 +102,35 @@
     <script type="importmap">
       {
         "imports": {
-          "./audio.js": "./audio.js?v=4",
-          "./battalion.js": "./battalion.js?v=4",
-          "./cinema.js": "./cinema.js?v=4",
-          "./crossroads.js": "./crossroads.js?v=4",
-          "./engine.js": "./engine.js?v=4",
-          "./expedition.js": "./expedition.js?v=4",
-          "./film.js": "./film.js?v=4",
-          "./format.js": "./format.js?v=4",
-          "./hud.js": "./hud.js?v=4",
-          "./journal.js": "./journal.js?v=4",
-          "./logo.js": "./logo.js?v=4",
-          "./peril.js": "./peril.js?v=4",
-          "./scene.js": "./scene.js?v=4",
-          "./score.js": "./score.js?v=4",
-          "./sprites.js": "./sprites.js?v=4",
-          "./storm.js": "./storm.js?v=4",
-          "./weapons.js": "./weapons.js?v=4",
-          "./world.js": "./world.js?v=4"
+          "./airship.js": "./airship.js?v=5",
+          "./audio.js": "./audio.js?v=5",
+          "./battalion.js": "./battalion.js?v=5",
+          "./camera.js": "./camera.js?v=5",
+          "./cinema.js": "./cinema.js?v=5",
+          "./crossroads.js": "./crossroads.js?v=5",
+          "./dialogue.js": "./dialogue.js?v=5",
+          "./engine.js": "./engine.js?v=5",
+          "./episodes.js": "./episodes.js?v=5",
+          "./expedition.js": "./expedition.js?v=5",
+          "./film.js": "./film.js?v=5",
+          "./flight.js": "./flight.js?v=5",
+          "./format.js": "./format.js?v=5",
+          "./freight.js": "./freight.js?v=5",
+          "./horizon.js": "./horizon.js?v=5",
+          "./hud.js": "./hud.js?v=5",
+          "./journal.js": "./journal.js?v=5",
+          "./logo.js": "./logo.js?v=5",
+          "./peril.js": "./peril.js?v=5",
+          "./scene.js": "./scene.js?v=5",
+          "./score.js": "./score.js?v=5",
+          "./sprites.js": "./sprites.js?v=5",
+          "./storm.js": "./storm.js?v=5",
+          "./vista.js": "./vista.js?v=5",
+          "./weapons.js": "./weapons.js?v=5",
+          "./world.js": "./world.js?v=5"
         }
       }
     </script>
-    <script type="module" src="./main.js?v=4"></script>
+    <script type="module" src="./main.js?v=5"></script>
   </body>
 </html>

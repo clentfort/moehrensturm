@@ -1,3 +1,4 @@
+import { fly, takeOff } from './flight.js';
 import {
   regiment, arm, projectiles, encounter, travel, addChoices, talents, takeTalent, sheltered, empowered,
 } from './expedition.js';
@@ -50,6 +51,7 @@ export function create(seed = 19231) {
 
 export function steer(s, lane) {
   if (s.phase !== 'run' || !Number.isFinite(lane)) return;
+  if (s.flight) { s.flight.target = clamp(Math.round(lane), 0, 2); return; }
   const target = clamp(Math.round(lane), 0, s.lanes - 1);
   s.target = target;
   if (s.convoy) s.convoy.armed = true;
@@ -398,10 +400,18 @@ function nextChapter(s) {
 }
 
 // Advance one fixed timestep (dt in seconds) and return only this step's events.
-export function step(s, dt) {
+export function step(s, dt, paceFactor = 1) {
   const events = [];
   if (s.phase === 'dead' || !Number.isFinite(dt) || dt <= 0) return events;
-  s.elapsed += dt;
+  const real = dt;
+  s.elapsed += real;
+  dt *= paceFactor;
+  if (s.flight) {
+    const before = tier(s.power);
+    fly(s, dt, real, events);
+    if (tier(s.power) > before) events.push({ type: 'tier', lane: s.player, y: 1, tier: tier(s.power) });
+    return events;
+  }
   s.chapterTime += dt;
   if(s.hearts<=1 && s.elapsed >= (s._nextBeat ?? 0)) {
     s._nextBeat=s.elapsed+.57+.38*s.hearts;
@@ -417,11 +427,16 @@ export function step(s, dt) {
   } else {
     if ((s.lanes === 3 && reached(s.chapterTime, 30))
         || (s.lanes === 5 && reached(s.chapterTime, 80))) expandBridge(s);
-    s.player += clamp(s.target - s.player, -10 * dt, 10 * dt);
+    s.player += clamp(s.target - s.player, -10 * real, 10 * real);
     if (!sheltered(s)) updateGates(s, dt, events);
     const before = tier(s.power);
     travel(s, dt, events, heal, takeDamage);
     if (tier(s.power) > before) events.push({ type: 'tier', lane: s.player, y: 1, tier: tier(s.power) });
+    const trail = events.find(e => e.type === 'tally');
+    if (trail && trail.count >= 5 && s.chapterTime < 26) {
+      takeOff(s, trail.count);
+      return events;
+    }
     if (sheltered(s) || s.phase === 'dead') return events;
     if (reached(s.chapterTime, s._spawnAt)) spawn(s);
     if (reached(s.chapterTime,s._rushAt ?? 6) && s.chapterTime < BOSS_AT-3) rush(s,events);
