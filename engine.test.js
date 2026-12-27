@@ -228,3 +228,22 @@ test('far-future enemy health, gate rewards and power stay finite', () => {
   assert.ok(s.power < 1e120);
   assert.ok(Math.log10(s.power) + s.exponent > 280, 'gate gains continue beyond the old cap');
 });
+
+test('marching ranks take losses; a gate strikes the front of each occupied lane', () => {
+  const s = create();
+  advance(s, 90);
+  assert.ok(s.enemies.reduce((n,e)=>n+e.members,0) >= 70);
+  // Park two formations in each lane just before pickup.
+  s.enemies=[];
+  s.shots=[];
+  s._fireAt=50;
+  s.gates=[{type:'mul',lane:1,y:.999,value:2}];
+  for(let lane=0;lane<3;lane++) for(let i=0;i<2;i++) {
+    s.enemies.push({id:lane*2+i,lane,y:.2+i*.5,kind:0,members:13,hp:3,maxHp:5,flash:0});
+  }
+  const before=s.kills;
+  const hits=step(s,dt).filter(e=>e.bolt);
+  assert.deepEqual(hits.map(e=>e.id),[1,3,5]);
+  assert.equal(s.kills-before,24);
+  assert.equal(s.enemies.length,3);
+});

@@ -10,7 +10,7 @@ const SURVIVAL_AT = 180;
 const MAX_HEARTS = 3;
 const EPS = 1e-8;
 const SHOT_START = 0.985;
-const SHOT_END = 0.39;
+const SHOT_END = 0.45;
 const SHOT_SPEED = 2.55;
 const KINDS = [
   { speed: 0.31, hp: 1 }, // common
@@ -75,30 +75,31 @@ const chapterScale = (s) => 10 ** clamp(4.5 * s.chapter - s.exponent, 0, 150);
 const progress = (s) => Math.min(1, s.chapterTime / BOSS_AT);
 const spawnSpeed = (s) => 1 + 0.24 * progress(s) + Math.min(0.14, 0.025 * s.chapter);
 
+// A squad shares a collision front. Wounds thin its ranks, and shattering
+// the captain takes the remaining soldiers with it. Old saves have solo slimes.
+export const strength = e => Math.ceil((e.members ?? 1) * (e.hp / e.maxHp));
+const pace = e => e.pace ?? KINDS[e.kind].speed;
+
 function spawn(s) {
   const p = progress(s);
-  const introductory = s._spawns < 3;
-  const defended = covered(s);
-  const candidate = random(s);
-  const lead = introductory ? [1, 0, 2][s._spawns] : random(s) < 0.48
-    ? defended[Math.floor(candidate * defended.length)]
-    : Math.floor(candidate * s.lanes);
-  // Rows on nearby lanes leave readable gaps that advance as a pack. Later
-  // waves fill most of the bridge instead of dribbling in one slime at a time.
-  const count = introductory ? s._spawns + 1
-    : Math.min(s.lanes, Math.floor(2.2 + 3.4 * p + random(s) * 1.6));
-  const skew = Math.floor(random(s) * count);
-  const first = clamp(lead - skew, 0, s.lanes - count);
+  const firstWave = s._spawns === 0;
+  const charge = s._spawns % 8 < 3;
+  const count = charge ? s.lanes : s.lanes - Math.floor(random(s) * (s.lanes === 3 ? 2 : 3));
+  const first = Math.floor(random(s) * (s.lanes - count + 1));
   const baseHp = chapterScale(s) * 1.68 ** Math.floor(Math.max(0, s.chapterTime - 6) / 6);
+  // Synchronized marches keep ranks together, with fast skirmishers pulling ahead.
+  const columns = s.lanes === 3 ? 3 : 2;
+  const rows = s.lanes === 7 ? 3 : 4;
   for (let lane = first; lane < first + count; lane++) {
-    const r = introductory ? 1 : random(s);
+    const r = firstWave ? 1 : random(s);
     const kind = r < 0.12 * p ? 3 : r < 0.04 + 0.24 * p ? 2 : r < 0.25 + 0.26 * p ? 1 : 0;
     const hp = Math.round(baseHp * KINDS[kind].hp);
-    s.enemies.push({ id: s._nextId++, lane, y: Math.abs(lead - lane) * 0.015, kind, hp, maxHp: hp, flash: 0 });
+    const y = (firstWave ? 0.21 : 0) + .014 * Math.sin(s._spawns + lane * 1.7);
+    s.enemies.push({ id: s._nextId++, lane, y, kind, hp, maxHp: hp, flash: 0,
+      pace: 0.237 + KINDS[kind].speed * .09, columns, members: 1 + columns * rows });
   }
   s._spawns++;
-  const rate = 0.85 + 0.73 * p + Math.min(0.22, s.chapter * 0.05);
-  s._spawnAt = s.chapterTime + (introductory ? 0.83 : (0.8 + 0.4 * random(s)) / rate);
+  s._spawnAt = s.chapterTime + (charge ? 0.62 : 0.81) - .18*p;
 }
 
 function expandBridge(s) {
@@ -155,6 +156,15 @@ function updateGates(s, dt, events) {
         else s.power *= gate.value;
         heal(s);
         events.push({ type: 'gate', lane: gate.lane, y: 1, gate, power: s.power, width: s.width });
+        // The pickup discharges into the foremost squad of every lane.
+        for (let lane = 0; lane < s.lanes; lane++) {
+          let front;
+          for (const e of s.enemies) if (e.lane === lane && (!front || e.y > front.y)) front = e;
+          if (front) {
+            hitEnemy(s, front, front.hp, events, true);
+            events.at(-1).bolt = true;
+          }
+        }
         const after = tier(s.power);
         if (after > before) events.push({ type: 'tier', lane: gate.lane, y: 1, tier: after });
       }
@@ -166,7 +176,7 @@ function updateGates(s, dt, events) {
 }
 
 function updateFire(s, events) {
-  const interval = (0.31 - 0.018 * tier(s.power))
+  const interval = (0.255 - 0.014 * tier(s.power))
     * (s.phase === 'run' && reached(s.elapsed, SURVIVAL_AT) ? 0.82 : 1);
   if (reached(s.chapterTime, s._fireAt)) {
     for (const lane of covered(s)) {
@@ -179,13 +189,15 @@ function updateFire(s, events) {
 }
 
 function hitEnemy(s, enemy, damage, events, splash = false) {
+  const before = strength(enemy);
   enemy.hp = Math.max(0, enemy.hp - damage);
   enemy.flash = 1;
   const { id, kind, lane, y } = enemy;
   const dead = enemy.hp === 0;
-  events.push({ type: dead ? 'kill' : 'hit', id, kind, lane, y, splash });
+  const lost = before - strength(enemy);
+  s.kills += lost;
+  events.push({ type: dead ? 'kill' : 'hit', id, kind, lane, y, splash, lost });
   if (dead) {
-    s.kills++;
     if (s.hearts < MAX_HEARTS) s._healKills++;
   }
 }
@@ -200,7 +212,7 @@ function runShots(s, dt, events) {
     let target;
     for (const e of s.enemies) {
       if (e.lane !== shot.lane || e.hp <= 0) continue;
-      if (e.y <= shot.y + 0.025 && e.y + dt * speed * KINDS[e.kind].speed >= nextY - 0.025
+      if (e.y <= shot.y + 0.025 && e.y + dt * speed * pace(e) >= nextY - 0.025
           && (!target || target.y < e.y)) target = e;
     }
     if (target) {
@@ -219,13 +231,13 @@ function runShots(s, dt, events) {
   let escape;
   s._pressure = Math.max(0, s._pressure - dt * 0.22);
   for (const e of s.enemies) {
-    e.y += dt * speed * KINDS[e.kind].speed;
+    e.y += dt * speed * pace(e);
     if (e.hp <= 0) continue;
     if (protectedRun && (!active || s.hearts === 1) && e.y >= 0.9)
       hitEnemy(s, e, e.hp, events, true);
     else if (e.y >= 1) {
       escape = e;
-      s._pressure = Math.min(8, s._pressure + 1);
+      s._pressure = Math.min(8, s._pressure + 0.67);
     }
   }
   s.enemies = s.enemies.filter((e) => e.hp > 0 && e.y < 1);
