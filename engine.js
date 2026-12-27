@@ -1,0 +1,340 @@
+// Deterministic simulation. All mutable state lives in s so a JSON round trip
+// preserves both the game and its future random sequence.
+export const BOSS_AT = 145;
+export const TIERS = Object.freeze([1, 10, 100, 1_000, 10_000, 100_000]);
+
+const GATE_TRAVEL = 3.6;
+const GATE_PERIOD = 6;
+const TURN_DURATION = 1.5;
+const SURVIVAL_AT = 180;
+const MAX_POWER = 1e280;
+const MAX_HEARTS = 3;
+const EPS = 1e-8;
+const SHOT_START = 0.985;
+const SHOT_END = 0.39;
+const SHOT_SPEED = 2.55;
+const KINDS = [
+  { speed: 0.31, hp: 1 }, // common
+  { speed: 0.45, hp: 1 }, // runner
+  { speed: 0.24, hp: 3.8 }, // tank
+  { speed: 0.36, hp: 1.8 }, // elite
+];
+
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const reached = (time, goal) => time + EPS >= goal;
+
+export function tier(power) {
+  for (let i = TIERS.length - 1; i > 0; i--) {
+    if (power >= TIERS[i]) return i;
+  }
+  return 0;
+}
+
+export function create(seed = 19231) {
+  return {
+    elapsed: 0, chapter: 0, chapterTime: 0, phase: 'run', turnTime: 0,
+    lanes: 3, width: 1, player: 1, target: 1, power: 1, hearts: MAX_HEARTS,
+    kills: 0, enemies: [], shots: [], gates: [], boss: null,
+    _rng: clamp(Math.trunc(seed) || 1, 1, 2147483646),
+    _nextId: 1,
+    _spawns: 0, _spawnAt: 0.1, _fireAt: 0,
+    _gateAt: 2.2, _gateNumber: 0,
+    _hurtAt: -100, _healedAt: -100, _healKills: 0, _pressure: 0, _activeAt: -100,
+    _tapAt: -100, _tapped: false,
+  };
+}
+
+export function steer(s, lane) {
+  if (s.phase !== 'run' || !Number.isFinite(lane)) return;
+  const target = clamp(Math.round(lane), 0, s.lanes - 1);
+  if (s.target !== target) s._activeAt = s.elapsed;
+  s.target = target;
+}
+
+export function covered(s) {
+  const start = clamp(Math.round(s.player) - Math.floor(s.width / 2), 0, s.lanes - s.width);
+  return Array.from({ length: s.width }, (_, i) => start + i);
+}
+
+// A boss tap is optional. It queues a small hit for the next step, with a
+// cooldown so high pointer-event rates don't skip the boss fight.
+export function tap(s) {
+  if (s.phase !== 'boss' || s._tapped || !reached(s.elapsed - s._tapAt, 0.24)) return false;
+  s._tapAt = s.elapsed;
+  s._tapped = true;
+  return true;
+}
+
+function random(s) {
+  s._rng = s._rng * 48271 % 2147483647;
+  return s._rng / 2147483647;
+}
+
+const chapterScale = (s) => 10 ** Math.min(260, 4.5 * s.chapter);
+const progress = (s) => Math.min(1, s.chapterTime / BOSS_AT);
+const spawnSpeed = (s) => 1 + 0.24 * progress(s) + Math.min(0.14, 0.025 * s.chapter);
+
+function spawn(s) {
+  const p = progress(s);
+  const introductory = s._spawns < 3;
+  const defended = covered(s);
+  const candidate = random(s);
+  const lead = introductory ? [1, 0, 2][s._spawns] : random(s) < 0.48
+    ? defended[Math.floor(candidate * defended.length)]
+    : Math.floor(candidate * s.lanes);
+  // Rows on nearby lanes leave readable gaps that advance as a pack. Later
+  // waves fill most of the bridge instead of dribbling in one slime at a time.
+  const count = introductory ? s._spawns + 1
+    : Math.min(s.lanes, Math.floor(2.2 + 3.4 * p + random(s) * 1.6));
+  const skew = Math.floor(random(s) * count);
+  const first = clamp(lead - skew, 0, s.lanes - count);
+  const baseHp = chapterScale(s) * 1.68 ** Math.floor(Math.max(0, s.chapterTime - 6) / 6);
+  for (let lane = first; lane < first + count; lane++) {
+    const r = introductory ? 1 : random(s);
+    const kind = r < 0.12 * p ? 3 : r < 0.04 + 0.24 * p ? 2 : r < 0.25 + 0.26 * p ? 1 : 0;
+    const hp = Math.round(baseHp * KINDS[kind].hp);
+    s.enemies.push({ id: s._nextId++, lane, y: Math.abs(lead - lane) * 0.015, kind, hp, maxHp: hp, flash: 0 });
+  }
+  s._spawns++;
+  const rate = 0.85 + 0.73 * p + Math.min(0.22, s.chapter * 0.05);
+  s._spawnAt = s.chapterTime + (introductory ? 0.83 : (0.8 + 0.4 * random(s)) / rate);
+}
+
+function expandBridge(s) {
+  s.lanes += 2;
+  s.player++;
+  s.target++;
+  for (const list of [s.enemies, s.shots, s.gates]) {
+    for (const item of list) item.lane++;
+  }
+  // New outer lanes get an advance warning before their first width choice.
+  s._gateAt = (s.lanes === 5 ? 36 : 86) - GATE_TRAVEL;
+}
+
+function addGates(s) {
+  const n = s._gateNumber++;
+  const outside = s.lanes - 1;
+  const progressSlot = Math.max(0, Math.round((s.chapterTime - 2.2) / GATE_PERIOD));
+  const wantWide = s.width < s.lanes - 2;
+  const growth = wantWide
+    ? { type: 'wide', value: 2 }
+    : { type: 'add', value: Math.round(4 * chapterScale(s) * 1.91 ** progressSlot) };
+  const multiplier = n % 3 === 1 ? 3 : 2;
+  const a = n % 2 === 0 ? 0 : outside;
+  const unoccupied = (lane) => Math.round(s.player) === lane
+    ? (lane === 0 ? 1 : outside - 1)
+    : lane;
+  s.gates = [
+    { lane: unoccupied(a), y: 0, ...growth },
+    { lane: unoccupied(outside - a), y: 0, type: 'mul', value: multiplier },
+  ];
+  s._gateAt += GATE_PERIOD;
+}
+
+function heal(s) {
+  if (s.hearts < MAX_HEARTS) {
+    s.hearts++;
+    s._healedAt = s.elapsed;
+    s._healKills = 0;
+  }
+}
+
+function updateGates(s, dt, events) {
+  if (s.gates.length) {
+    for (const gate of s.gates) gate.y = Math.min(1, gate.y + dt / GATE_TRAVEL);
+    if (reached(s.gates[0].y, 1)) {
+      // The formation's coverage and steering target don't count: only the
+      // actual center at contact. It's fine to arrive early and wait.
+      const gate = s.gates.find((g) => Math.abs(s.player - g.lane) <= 0.38);
+      if (gate) {
+        gate.y = 1;
+        const before = tier(s.power);
+        if (gate.type === 'wide') s.width = Math.min(s.lanes, s.width + gate.value);
+        else if (gate.type === 'add') s.power = Math.min(MAX_POWER, s.power + gate.value);
+        else s.power = Math.min(MAX_POWER, s.power * gate.value);
+        heal(s);
+        events.push({ type: 'gate', lane: gate.lane, y: 1, gate, power: s.power, width: s.width });
+        const after = tier(s.power);
+        if (after > before) events.push({ type: 'tier', lane: gate.lane, y: 1, tier: after });
+      }
+      s.gates = [];
+    }
+  }
+  if (!s.gates.length && reached(s.chapterTime, s._gateAt)
+      && s._gateAt + GATE_TRAVEL < BOSS_AT - 1) addGates(s);
+}
+
+function updateFire(s, events) {
+  const interval = (0.31 - 0.018 * tier(s.power))
+    * (s.phase === 'run' && reached(s.elapsed, SURVIVAL_AT) ? 0.82 : 1);
+  if (reached(s.chapterTime, s._fireAt)) {
+    for (const lane of covered(s)) {
+      s.shots.push({ lane, y: SHOT_START });
+      events.push({ type: 'shot', lane, y: SHOT_START });
+    }
+    s._fireAt = Math.max(s.chapterTime, s._fireAt) + interval;
+  }
+  return interval;
+}
+
+function hitEnemy(s, enemy, damage, events, splash = false) {
+  enemy.hp = Math.max(0, enemy.hp - damage);
+  enemy.flash = 1;
+  const { id, kind, lane, y } = enemy;
+  const dead = enemy.hp === 0;
+  events.push({ type: dead ? 'kill' : 'hit', id, kind, lane, y, splash });
+  if (dead) {
+    s.kills++;
+    if (s.hearts < MAX_HEARTS) s._healKills++;
+  }
+}
+
+function runShots(s, dt, events) {
+  const protectedRun = reached(s.elapsed, SURVIVAL_AT);
+  const active = s.elapsed - s._activeAt < 3.5;
+  const speed = spawnSpeed(s);
+  for (const enemy of s.enemies) enemy.flash = Math.max(0, enemy.flash - dt * 5.5);
+  for (const shot of s.shots) {
+    const nextY = Math.max(SHOT_END, shot.y - dt * SHOT_SPEED);
+    let target;
+    for (const e of s.enemies) {
+      if (e.lane !== shot.lane || e.hp <= 0) continue;
+      if (e.y <= shot.y + 0.025 && e.y + dt * speed * KINDS[e.kind].speed >= nextY - 0.025
+          && (!target || target.y < e.y)) target = e;
+    }
+    if (target) {
+      hitEnemy(s, target, Math.max(s.power, protectedRun ? target.maxHp * 0.58 : 0), events);
+      if (target.hp === 0) {
+        for (const e of s.enemies) {
+          if (e.hp > 0 && Math.abs(e.lane - target.lane) <= 1 && Math.abs(e.y - target.y) < 0.13) {
+            hitEnemy(s, e, Math.max(1, s.power * 0.68, protectedRun ? e.maxHp * 0.55 : 0), events, true);
+          }
+        }
+      }
+    }
+    shot.y = target ? -1 : nextY;
+  }
+  s.shots = s.shots.filter((shot) => shot.y > SHOT_END);
+  let escape;
+  s._pressure = Math.max(0, s._pressure - dt * 0.22);
+  for (const e of s.enemies) {
+    e.y += dt * speed * KINDS[e.kind].speed;
+    if (e.hp <= 0) continue;
+    if (protectedRun && (!active || s.hearts === 1) && e.y >= 0.9)
+      hitEnemy(s, e, e.hp, events, true);
+    else if (e.y >= 1) {
+      escape = e;
+      s._pressure = Math.min(8, s._pressure + 1);
+    }
+  }
+  s.enemies = s.enemies.filter((e) => e.hp > 0 && e.y < 1);
+  if (escape && s._pressure >= (active ? 5 : 4.1) && reached(s.elapsed - s._hurtAt, 5.65)
+      && (!protectedRun || s.hearts > 1)) {
+    s._pressure = 0;
+    s.hearts--;
+    s._hurtAt = s.elapsed;
+    events.push({ type: 'hurt', lane: escape.lane, y: 1, hearts: s.hearts });
+    if (s.hearts === 0) {
+      s.phase = 'dead';
+      events.push({ type: 'dead', lane: Math.round(s.player), y: 1 });
+      return;
+    }
+  }
+
+  const sinceHurt = s.elapsed - s._hurtAt;
+  if (reached(s.elapsed - s._healedAt, 2.6)
+      && (reached(sinceHurt, protectedRun ? 4.5 : 7.4)
+        || (active && s._healKills >= 5 && reached(sinceHurt, 1.55)))) heal(s);
+}
+
+function beginBoss(s, events) {
+  s.phase = 'boss';
+  s.lanes = s.width = 1;
+  s.player = s.target = 0;
+  s.enemies = [];
+  s.shots = [];
+  s.gates = [];
+  const maxHp = 180_000 * chapterScale(s);
+  s.boss = { y: 0.13, hp: maxHp, maxHp, flash: 0 };
+  s._fireAt = s.chapterTime;
+  events.push({ type: 'boss', lane: 0, y: s.boss.y });
+}
+
+function updateBoss(s, dt, events) {
+  const boss = s.boss;
+  const interval = updateFire(s, events);
+  boss.y = Math.min(0.79, boss.y + dt * 0.081);
+  boss.flash = Math.max(0, boss.flash - dt * 5.5);
+  const advantage = Math.min(1, Math.log10(1 + 3 * s.power / boss.maxHp) / 2);
+  // A minimum background rate resolves the encounter even after an idle run.
+  let damage = boss.maxHp * dt / 24;
+  for (const shot of s.shots) {
+    shot.y -= dt * SHOT_SPEED;
+    if (shot.y <= boss.y + 0.035) {
+      shot.y = -1;
+      damage += boss.maxHp * interval * (0.001 + 0.042 * advantage);
+      boss.flash = 1;
+      events.push({ type: 'hit', lane: 0, y: boss.y, boss: true });
+    }
+  }
+  s.shots = s.shots.filter((shot) => shot.y >= 0);
+  if (s._tapped) {
+    s._tapped = false;
+    damage += boss.maxHp * 0.0036;
+    boss.flash = 1;
+    events.push({ type: 'hit', lane: 0, y: boss.y, boss: true, tap: true });
+  }
+  boss.hp = Math.max(0, boss.hp - damage);
+  if (boss.hp === 0) {
+    s.kills++;
+    s.phase = 'turn';
+    s.turnTime = 0;
+    s.shots = [];
+    s.boss = null;
+    s.hearts = MAX_HEARTS;
+    s._healKills = 0;
+    events.push({ type: 'win', lane: 0, y: boss.y });
+    events.push({ type: 'turn', lane: 0, y: 1 });
+  }
+}
+
+function nextChapter(s) {
+  s.chapter++;
+  s.chapterTime = 0;
+  s.phase = 'run';
+  s.turnTime = 0;
+  s.lanes = 3;
+  s.width = 1;
+  s.player = s.target = 1;
+  s._spawns = 0;
+  s._spawnAt = 0.1;
+  s._fireAt = 0;
+  s._gateAt = 2.2;
+  s._gateNumber = 0;
+  s._pressure = 0;
+}
+
+// Advance one fixed timestep (dt in seconds) and return only this step's events.
+export function step(s, dt) {
+  const events = [];
+  if (s.phase === 'dead' || !Number.isFinite(dt) || dt <= 0) return events;
+  s.elapsed += dt;
+  s.chapterTime += dt;
+  if (s.phase === 'turn') {
+    s.turnTime = Math.min(TURN_DURATION, s.turnTime + dt);
+    if (reached(s.turnTime, TURN_DURATION)) nextChapter(s);
+  } else if (s.phase === 'boss') {
+    updateBoss(s, dt, events);
+  } else if (reached(s.chapterTime, BOSS_AT)) {
+    beginBoss(s, events);
+  } else {
+    if ((s.lanes === 3 && reached(s.chapterTime, 30))
+        || (s.lanes === 5 && reached(s.chapterTime, 80))) expandBridge(s);
+    s.player += clamp(s.target - s.player, -7.5 * dt, 7.5 * dt);
+    updateGates(s, dt, events);
+    if (reached(s.chapterTime, s._spawnAt)) spawn(s);
+    updateFire(s, events);
+    runShots(s, dt, events);
+  }
+  return events;
+}
