@@ -1,3 +1,7 @@
+import {
+  regiment, arm, projectiles, encounter, travel, addChoices, talents, takeTalent, sheltered, empowered,
+} from './expedition.js';
+
 // Deterministic simulation. All mutable state lives in s so a JSON round trip
 // preserves both the game and its future random sequence.
 export const BOSS_AT = 145;
@@ -33,6 +37,7 @@ export function create(seed = 19231) {
   return {
     elapsed: 0, chapter: 0, chapterTime: 0, phase: 'run', turnTime: 0,
     lanes: 3, width: 1, player: 1, target: 1, power: 1, exponent: 0, hearts: MAX_HEARTS,
+    volley: null, fork: null, convoy: null, route: null, buff: null, bestiary: 0,
     kills: 0, enemies: [], shots: [], gates: [], boss: null,
     _rng: clamp(Math.trunc(seed) || 1, 1, 2147483646),
     _nextId: 1,
@@ -47,6 +52,7 @@ export function steer(s, lane) {
   if (s.phase !== 'run' || !Number.isFinite(lane)) return;
   const target = clamp(Math.round(lane), 0, s.lanes - 1);
   s.target = target;
+  if (s.convoy) s.convoy.armed = true;
 }
 
 export function covered(s) {
@@ -54,7 +60,7 @@ export function covered(s) {
   return Array.from({ length: s.width }, (_, i) => start + i);
 }
 
-// A boss tap is optional. It queues a small hit for the next step, with a
+// Taps block during the wind-up. Each queues a small hit, with a
 // cooldown so high pointer-event rates don't skip the boss fight.
 export function tap(s) {
   if (s.phase !== 'boss' || s._tapped || !reached(s.elapsed - s._tapAt, s.boss.windup > 0 ? 0.07 : 0.24)) return false;
@@ -77,7 +83,7 @@ const spawnSpeed = (s) => 1 + 0.24 * progress(s) + Math.min(0.14, 0.025 * s.chap
 // A squad shares a collision front. Wounds thin its ranks, and shattering
 // the captain takes the remaining soldiers with it. Old saves have solo slimes.
 export const strength = e => Math.ceil((e.members ?? 1) * (e.hp / e.maxHp));
-const pace = e => e.pace ?? KINDS[e.kind].speed;
+const pace = e => (e.pace ?? KINDS[e.kind].speed) * (e.charger && e.y > .63 ? 1.28 : 1);
 
 function spawn(s) {
   const p = progress(s);
@@ -94,8 +100,12 @@ function spawn(s) {
     const kind = r < 0.12 * p ? 3 : r < 0.04 + 0.24 * p ? 2 : r < 0.25 + 0.26 * p ? 1 : 0;
     const hp = Math.round(baseHp * KINDS[kind].hp);
     const y = (firstWave ? 0.21 : 0) + .014 * Math.sin(s._spawns + lane * 1.7);
-    s.enemies.push({ id: s._nextId++, lane, y, kind, hp, maxHp: hp, flash: 0,
-      pace: 0.237 + KINDS[kind].speed * .09, columns, members: 1 + columns * rows });
+    const unit = regiment(s, lane, kind);
+    const e = { id: s._nextId++, lane, y, kind, unit, hp, maxHp: hp, flash: 0,
+      shield: unit === 2 && s.chapterTime > 12, charger: unit === 6 && s.chapterTime > 12,
+      pace: 0.237 + KINDS[kind].speed * .09, columns, members: 1 + columns * rows };
+    s.enemies.push(e);
+    arm(s, e);
   }
   s._spawns++;
   s._spawnAt = s.chapterTime + (charge ? 0.62 : 0.81) - .18*p;
@@ -114,6 +124,7 @@ function rush(s, events) {
 }
 
 function expandBridge(s) {
+  if (s.volley) s.volley.lane++;
   s.lanes += 2;
   s.player++;
   s.target++;
@@ -141,6 +152,7 @@ function addGates(s) {
     { lane: unoccupied(a), y: 0, ...growth },
     { lane: unoccupied(outside - a), y: 0, type: 'mul', value: multiplier },
   ];
+  if (n > 1 || s.chapter > 0) addChoices(s, random);
   s._gateAt += GATE_PERIOD;
 }
 
@@ -161,7 +173,8 @@ function updateGates(s, dt, events) {
       if (gate) {
         gate.y = 1;
         const before = tier(s.power);
-        if (gate.type === 'wide') s.width = Math.min(s.lanes, s.width + gate.value);
+        if (talents.includes(gate.type)) takeTalent(s, gate.type);
+        else if (gate.type === 'wide') s.width = Math.min(s.lanes, s.width + gate.value);
         else if (gate.type === 'add') s.power += gate.value;
         else s.power *= gate.value;
         s._reserve = Math.max(1, Math.ceil(s.power / 2));
@@ -172,7 +185,7 @@ function updateGates(s, dt, events) {
           let front;
           for (const e of s.enemies) if (e.lane === lane && (!front || e.y > front.y)) front = e;
           if (front) {
-            hitEnemy(s, front, front.hp, events, true);
+            hitEnemy(s, front, front.hp, events, true, true);
             events.at(-1).bolt = true;
           }
         }
@@ -183,11 +196,11 @@ function updateGates(s, dt, events) {
     }
   }
   if (!s.gates.length && reached(s.chapterTime, s._gateAt)
-      && s._gateAt + GATE_TRAVEL < BOSS_AT - 1) addGates(s);
+      && s._gateAt + GATE_TRAVEL < BOSS_AT - 1 && !encounter(s, events, random)) addGates(s);
 }
 
 function updateFire(s, events) {
-  const interval = (0.255 - 0.014 * tier(s.power))
+  const interval = (0.255 - 0.014 * tier(s.power)) * (empowered(s, 'salvo') ? .48 : 1)
     * (s.phase === 'run' && reached(s.elapsed, SURVIVAL_AT) ? 0.82 : 1);
   if (reached(s.chapterTime, s._fireAt)) {
     for (const lane of covered(s)) {
@@ -199,7 +212,13 @@ function updateFire(s, events) {
   return interval;
 }
 
-function hitEnemy(s, enemy, damage, events, splash = false) {
+function hitEnemy(s, enemy, damage, events, splash = false, pierce = false) {
+  if (enemy.shield && splash && !pierce && enemy.y < .85) {
+    enemy.shield = false;
+    enemy.flash = .85;
+    events.push({ type: 'clang', lane: enemy.lane, y: enemy.y });
+    return;
+  }
   const before = strength(enemy);
   enemy.hp = Math.max(0, enemy.hp - damage);
   enemy.flash = 1;
@@ -208,6 +227,9 @@ function hitEnemy(s, enemy, damage, events, splash = false) {
   const lost = before - strength(enemy);
   s.kills += lost;
   events.push({ type: dead ? 'kill' : 'hit', id, kind, lane, y, splash, lost });
+  if (dead && enemy.unit != null) {
+    s.bestiary = (s.bestiary ?? 0) | (1 << enemy.unit);
+  }
   if (dead && enemy.raider && !splash) events.push({type:'intercept',lane,y});
 }
 
@@ -241,8 +263,11 @@ function takeDamage(s,lane,amount,events) {
 
 function runShots(s, dt, events) {
   const protectedRun = reached(s.elapsed, SURVIVAL_AT);
-  const speed = spawnSpeed(s);
+  const speed = spawnSpeed(s) * (empowered(s, 'frost') ? .54 : 1)
+    * (s.route?.type === 'ice' ? .78 : s.route?.type === 'fire' ? 1.09 : 1);
   for (const enemy of s.enemies) enemy.flash = Math.max(0, enemy.flash - dt * 5.5);
+  projectiles(s, dt, events, takeDamage);
+  if (s.phase === 'dead') return;
   for (const shot of s.shots) {
     const nextY = Math.max(SHOT_END, shot.y - dt * SHOT_SPEED);
     let target;
@@ -267,8 +292,8 @@ function runShots(s, dt, events) {
   for (const e of s.enemies) {
     if (e.hp <= 0) continue;
     e.y += dt * speed * pace(e);
-    if (s.elapsed < s._guardUntil && e.y >= .7) {
-      hitEnemy(s,e,e.hp,events,true);
+    if ((s.elapsed < s._guardUntil || empowered(s, 'guard')) && e.y >= .7) {
+      hitEnemy(s, e, e.hp, events, true, true);
     } else if (e.y >= 1) {
       takeDamage(s,e.lane,e.raider ? 1 : .25,events);
       if(s.phase==='dead') break;
@@ -280,6 +305,10 @@ function runShots(s, dt, events) {
 
 function beginBoss(s, events) {
   s.phase = 'boss';
+  // The first boss arrives before the permanent safety net. Give new players
+  // enough health to learn the block timing even after a close escape.
+  if (s.chapter === 0) s.hearts = MAX_HEARTS;
+  s.volley = s.fork = s.convoy = s.route = s.buff = null;
   s.lanes = s.width = 1;
   s.player = s.target = 0;
   s.enemies = [];
@@ -365,6 +394,7 @@ function nextChapter(s) {
   s._gateAt = 2.2;
   s._gateNumber = 0;
   s._rushAt = 4;
+  s._volleyAt = 1.5;
 }
 
 // Advance one fixed timestep (dt in seconds) and return only this step's events.
@@ -388,7 +418,11 @@ export function step(s, dt) {
     if ((s.lanes === 3 && reached(s.chapterTime, 30))
         || (s.lanes === 5 && reached(s.chapterTime, 80))) expandBridge(s);
     s.player += clamp(s.target - s.player, -10 * dt, 10 * dt);
-    updateGates(s, dt, events);
+    if (!sheltered(s)) updateGates(s, dt, events);
+    const before = tier(s.power);
+    travel(s, dt, events, heal, takeDamage);
+    if (tier(s.power) > before) events.push({ type: 'tier', lane: s.player, y: 1, tier: tier(s.power) });
+    if (sheltered(s) || s.phase === 'dead') return events;
     if (reached(s.chapterTime, s._spawnAt)) spawn(s);
     if (reached(s.chapterTime,s._rushAt ?? 6) && s.chapterTime < BOSS_AT-3) rush(s,events);
     updateFire(s, events);

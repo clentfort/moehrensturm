@@ -1,3 +1,5 @@
+import { roadFX, ammunition, prompt } from './crossroads.js'
+import { names, weather, empowered, talents, sheltered } from './expedition.js'
 import { line, warnings } from './peril.js'
 import { light, storm, glow } from './storm.js'
 import { projectile, muzzle } from './weapons.js'
@@ -83,13 +85,20 @@ function star(c, x, y, d, color) {
 function gate(c, g, x, y, dx, t, a = 0, chosen = false) {
   const wide = g.type === 'wide',
     text = gateText(g)
-  const colors = wide
-    ? ['#cd57ff', '#742edf', '#ffcbff']
-    : g.type === 'mul'
-      ? ['#30caff', '#1670ec', '#a1faff']
-      : ['#93ed3b', '#29ae4d', '#e4ff91']
-  const w = Math.round(clamp(dx - 7, 49, 80)),
-    h = Math.round(Math.min(w * 0.74, 54))
+  const palette = {
+    guard: ['#00e7bc', '#118f8c', '#abffe4'],
+    salvo: ['#ff8150', '#bb2738', '#ffdd8f'],
+    frost: ['#84d7ff', '#305ad8', '#d5fdff'],
+  }
+  const colors =
+    palette[g.type] ||
+    (wide
+      ? ['#cd57ff', '#742edf', '#ffcbff']
+      : g.type === 'mul'
+        ? ['#30caff', '#1670ec', '#a1faff']
+        : ['#93ed3b', '#29ae4d', '#e4ff91'])
+  const w = Math.round(clamp(dx - 7, 33, 80)),
+    h = Math.round(clamp(w * 0.74, 36, 54))
   const half = Math.floor(w / 2),
     hh = Math.floor(h / 2)
   c.save()
@@ -114,7 +123,7 @@ function gate(c, g, x, y, dx, t, a = 0, chosen = false) {
   rect(c, -half + 4, -hh, w - 8, 4, colors[2])
   rect(c, -half + 2, -hh + 4, 3, hh - 4, colors[2])
   rect(c, half - 5, 4, 3, hh - 8, colors[0])
-  label(c, text, 0, wide ? -4 : 0, Math.min(h * 1.04, 49), '#fff', w - 8, 4)
+  label(c, text, 0, wide ? -4 : 0, talents.includes(g.type) ? 26 : Math.min(h * 1.04, 49), '#fff', w - 8, 4)
   if (wide) label(c, 'SPUREN', 0, hh - 5, 15, cream, w + 2, 3)
   if (w > 58) star(c, half - 4, -hh + 3, 4 + Math.sin(4 * t) * 2, '#fff')
   c.restore()
@@ -144,18 +153,26 @@ export function title(c, h, t, top, bottom) {
       const pos = i - (n - 1) / 2,
         x = 192 + pos * 28
       const py = y(0.32 + row * 0.026 + 0.006 * (4 - Math.abs(pos)))
-      sprite(c, 'enemy', x, py, 27 + row * 2, t + row * 0.4 + i * 0.15, (row + i) % 5 === 0 ? 1 : 0)
+      sprite(
+        c,
+        row % 2 ? 'soldier' : 'enemy',
+        x,
+        py,
+        27 + row * 2,
+        t + row * 0.4 + i * 0.15,
+        row % 2 ? (i + row) % 8 : i % 2,
+      )
     }
   }
   for (let i = -1; i <= 1; i++)
     sprite(
       c,
-      'enemy',
+      'soldier',
       192 + i * 79,
       y(0.448 - Math.abs(i) * 0.024),
-      i === 0 ? 55 : 46,
+      i === 0 ? 61 : 54,
       t + i * 0.4,
-      i === 0 ? 2 : 1,
+      i === 0 ? 2 : i === 1 ? 4 : 0,
     )
   const heroY = y(0.704)
   for (let j = 0; j < 2; j++) {
@@ -229,14 +246,18 @@ function army(c, s, v, t) {
       if (yy < v.start - 26) continue
       drawSprite(
         c,
-        'enemy',
+        e.unit != null && (j + e.id) % 3 !== 0 ? 'soldier' : 'enemy',
         Math.round(xx),
         Math.round(yy),
         d,
         t + phase,
-        (j + e.id) % 6 === 1 ? 1 : e.kind,
+        e.unit != null && (j + e.id) % 3 !== 0 ? e.unit : e.kind,
         e.flash * 0.65,
       )
+    }
+    if (e.unit === 6 && e.charger && e.y > 0.63) {
+      glow(c, x, y, 32, '#ff8533', 0.48)
+      for (const d of [-1, 1]) rect(c, x + d * 9, y - 30, 2, 18, '#ffcf68')
     }
     if (e.raider) {
       glow(c, x, y, 48, '#ff1500', 0.85)
@@ -253,7 +274,17 @@ function army(c, s, v, t) {
         rect(c, sign * 14 - 6, 13, 11, 4, '#fff093')
       }
       c.restore()
-    } else sprite(c, 'enemy', x, y, size, t + e.id * 0.47, e.kind, e.flash)
+    } else
+      sprite(
+        c,
+        e.unit != null ? 'soldier' : 'enemy',
+        x,
+        y,
+        size * 1.12,
+        t + e.id * 0.47,
+        e.unit ?? e.kind,
+        e.flash,
+      )
     if (e.hp < e.maxHp) {
       rect(c, x - 13, y - size * 0.56, 26, 5, ink)
       rect(c, x - 12, y - size * 0.56 + 1, (24 * e.hp) / e.maxHp, 3, '#ff5b64')
@@ -272,17 +303,17 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
   const hh = diagonal ? ww : side > 0.5 ? W + 32 : h + 180
   c.save()
   c.translate(-ww / 2, -hh / 2)
-  drawWorld(c, ww, hh, road, s.lanes, scroll, t, (s.chapter + (turn > 0.5 ? 1 : 0)) % 4)
+  drawWorld(c, ww, hh, road, s.lanes, scroll, t, (weather(s) + (turn > 0.5 ? 1 : 0)) % 4)
   c.restore()
   light(c, s, v, t, scroll, ww, hh)
   if (s.phase === 'run') {
-    const active = covered(s)
+    const active = sheltered(s) ? [Math.round(s.player)] : covered(s)
     const left = x(active[0]) - dx / 2,
       right = left + dx * active.length
     rect(c, left, -hh / 2, right - left, hh / 2 + end, '#fff09135')
     for (const edge of [left, right - 2]) rect(c, edge, -hh / 2, 2, hh / 2 + end, '#ffffb780')
     line(c, s, v, t, smallMotion)
-    if (s.elapsed < s._guardUntil) {
+    if (s.elapsed < s._guardUntil || empowered(s, 'guard')) {
       rect(c, -road / 2, y(0.7) - 3, road, 6, '#86ffff')
       rect(c, -road / 2, y(0.7) + 3, road, end - y(0.7), '#29d8ff52')
     }
@@ -292,7 +323,9 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
           arrow(c, x(s.player) + dir * (51 + Math.sin(6 * t) * 5), end, dir, 0.9)
       }
   }
+  roadFX(c, s, v, t)
   army(c, s, v, t)
+  ammunition(c, s, v, t)
   if (s.boss) {
     const maxSize = 140 - 28 * side
     const pos = Math.min(end - 0.86 * maxSize, y(s.boss.y)) + Math.sin(t * 4) * 6
@@ -314,7 +347,8 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
   }
   if (shotAge < 0.2) for (const lane of covered(s)) muzzle(c, x(lane), end - 23, t, rank, shotAge)
   if (s.phase === 'boss') glow(c, 0, end, 56, '#ffa82c', 0.22)
-  for (const g of s.gates) gate(c, g, x(g.lane), y(g.y), dx, t, a, Math.abs(s.player - g.lane) < 0.4)
+  if (!s.convoy)
+    for (const g of s.gates) gate(c, g, x(g.lane), y(g.y), dx, t, a, Math.abs(s.player - g.lane) < 0.4)
   formation(c, s, v, t)
   if (s.phase === 'run') warnings(c, s, v, t, smallMotion)
   c.restore()
@@ -322,6 +356,8 @@ function bridge(c, s, h, t, v, scroll, shotAge) {
 
 export function renderer(c) {
   const effect = storm(smallMotion)
+  let medal,
+    medalTime = 0
   let losses = []
   let particles = [],
     shotAge = 1,
@@ -361,6 +397,34 @@ export function renderer(c) {
     effect.add(e, x, y, v.screen(v.x(s.player), v.end - 24))
     const sparks = [gold, cream, '#ff922d', '#fff']
     switch (e.type) {
+      case 'runway':
+        tell('Möhrenrausch!', 1.35)
+        break
+      case 'coin':
+        burst(x, y, 7, sparks)
+        break
+      case 'tally':
+        tell(`${e.count}/20  ·  ${e.count === 20 ? 'Perfekt!' : 'Möhren'}`, 1.8)
+        break
+      case 'jackpot':
+        burst(x, y, 24, sparks)
+        tell(`${e.count} Tore! ×2`, 0.74)
+        break
+      case 'fork':
+        tell('Weggabelung!', 0.85)
+        break
+      case 'branch':
+        tell(names[e.route] + '!', 1.1)
+        break
+      case 'breakout':
+        tell('Ausbruch! ×3', 1.45)
+        burst(x, y, 46, sparks)
+        break
+      case 'clang':
+      case 'unlock':
+      case 'parry':
+        burst(x, y, 20, sparks)
+        break
       case 'kill':
         burst(x, y, 10, ['#a05cec', '#e4b7ff', '#6b409e', cream])
         for (let i = 0; i < Math.min(e.lost - 1, 8); i++) {
@@ -386,13 +450,25 @@ export function renderer(c) {
         burst(x, y, 36, ['#33d8ff', cream])
         break
       case 'hurt':
-        losses.push({ x: clamp(x, 50, 334), y: clamp(y, top + 128, h - 72), age: 0, heavy: e.amount === 1 })
+        losses.push({
+          x: clamp(x, 50, 334),
+          y:
+            clamp(y, top + 128, h - 72) -
+            (losses.filter((l) => Math.abs(l.x - x) < 85 && l.age < 0.5).length % 3) * 25,
+          age: 0,
+          heavy: e.amount === 1,
+          half: e.amount === 0.5,
+        })
         hurt = smallMotion ? 0.06 : e.amount === 1 ? 0.26 : 0.14
         burst(x, y, 12, ['#ff5c51', '#ffbb81'])
         break
       case 'gate':
         burst(x, y, 28, sparks)
-        tell(e.gate.type === 'wide' ? `${e.width} Spuren Feuer!` : gateText(e.gate) + ' Stärke', 1)
+        tell(
+          names[e.gate.type] ||
+            (e.gate.type === 'wide' ? `${e.width} Spuren Feuer!` : gateText(e.gate) + ' Stärke'),
+          1,
+        )
         break
       case 'tier':
         tell(units[e.tier] + '!', 1.8)
@@ -410,7 +486,7 @@ export function renderer(c) {
     const v = view(s, h, top, bottom)
     c.save()
     effect.camera(c, dt)
-    scroll += dt * (s.phase === 'run' ? 48 : 11)
+    scroll += dt * (s.convoy ? 144 : s.phase === 'run' ? 48 : 11)
     bridge(c, s, h, t, v, scroll, shotAge)
     shotAge += dt
     effect.draw(c, h, dt)
@@ -446,7 +522,7 @@ export function renderer(c) {
       c.globalAlpha = clamp((1 - l.age) * 3, 0, 1)
       label(
         c,
-        l.heavy ? '−1 Herz' : '−0,25 Herz',
+        l.heavy ? '−1 Herz' : l.half ? '−0,5 Herz' : '−0,25 Herz',
         l.x,
         l.y - 32 - l.age * 53,
         l.heavy ? 33 : 27,
@@ -479,6 +555,7 @@ export function renderer(c) {
         s.elapsed < s._guardUntil
           ? 'Schutz · ' + Math.ceil(s._guardUntil - s.elapsed) + ' s'
           : 'Kritisch! Tor heilt ein Herz'
+    hint = prompt(s) || hint
     if (s.boss?.windup > 0) {
       ttl = 0
       hint = `Blocken! ${3 - s.boss.blocks}× tippen`
@@ -490,6 +567,25 @@ export function renderer(c) {
       label(c, ttl > 0 ? notice : hint, 192, y, ttl > 0 ? 35 : 25, ttl > 0 ? gold : cream)
     }
     drawHUD(c, s, t, top)
+    if (medalTime > 0) {
+      medalTime -= dt
+      c.save()
+      c.globalAlpha = clamp(medalTime * 3, 0, 1)
+      rect(c, 80, top + 73, 224, 40, ink)
+      rect(c, 82, top + 75, 220, 36, '#653556')
+      rect(c, 82, top + 75, 220, 3, gold)
+      star(c, 101, top + 94, 8, gold)
+      star(c, 283, top + 94, 8, gold)
+      label(c, medal, 192, top + 94, 29, gold, 160, 4)
+      c.restore()
+    }
   }
-  return { draw, event }
+  return {
+    draw,
+    event,
+    award(name) {
+      medal = name
+      medalTime = 2.2
+    },
+  }
 }

@@ -1,3 +1,4 @@
+import {soldier} from './battalion.js';
 // Möhrensturm sprite atlas. Shapes are filled on an integer grid; canvases are
 // made lazily and shared by every instance of a sprite, including its hit mask.
 const colors = {
@@ -29,6 +30,7 @@ function grid(n) {
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) d(c, i, j);
   }
   function l(c, x, y, a, b) {
+    if (![x,y,a,b].every(Number.isInteger)) throw new Error(`Invalid sprite coordinates: ${x},${y},${a},${b}`);
     const dx = Math.abs(a - x), sx = x < a ? 1 : -1;
     const dy = -Math.abs(b - y), sy = y < b ? 1 : -1;
     let err = dx + dy;
@@ -495,6 +497,7 @@ function portrait(g, f) {
 }
 
 const atlas = {
+  soldier: Array.from({length:8},(_,id)=>[32,(g,f)=>soldier(g,f,id)]),
   hero: [[28, rabbit], [34, chariot], [36, tank], [38, airship], [38, mech], [40, ultimate]],
   enemy: [[28, goo], [28, (g, f) => goo(g, f, true)], [28, brute], [28, flier]],
   boss: [[48, royalslime], [48, jester], [48, ironlord], [48, stormlord]],
@@ -502,7 +505,7 @@ const atlas = {
   face: [[24, portrait]],
 };
 const cache = new Map();
-const fps = { hero: 8, enemy: 9, boss: 6, shot: 12, face: 3 };
+const fps = { soldier: 8, hero: 8, enemy: 9, boss: 6, shot: 12, face: 3 };
 
 function makeFrame(n, paint, f) {
   const g = grid(n);
@@ -516,7 +519,12 @@ function makeFrame(n, paint, f) {
   for (let i = 0; i < g.pixels.length; i++) {
     if (!g.pixels[i]) continue;
     const offset = (Math.floor(i / n) * n * 2 + i % n) * 4;
-    data.data.set(rgba[g.pixels[i]], offset);
+    const key=g.pixels[i];
+    if(!rgba[key]) {
+      if(!/^#[a-fA-F0-9]{6}$/.test(key))throw new Error('Invalid sprite color '+key);
+      rgba[key]=[1,3,5].map(k=>parseInt(key.slice(k,k+2),16)).concat(255);
+    }
+    data.data.set(rgba[key], offset);
     data.data.set([255, 255, 255, 255], offset + n * 4);
   }
   ctx.putImageData(data, 0, 0);
