@@ -1,3 +1,4 @@
+import { bar } from './score.js'
 let ctx = null,
   master = null,
   noise = null
@@ -126,6 +127,35 @@ const sounds = {
     tone(153, 43, 0.32, { type: 'triangle', vol: 0.25 })
     arp([440, 554, 659], 0.06, { vol: 0.14 })
   },
+  coin: () => {
+    tone(740, 1100, 0.11, { type: 'triangle', vol: 0.23 })
+    tone(1480, 1490, 0.18, { type: 'sine', vol: 0.075, delay: 0.045 })
+  },
+  jackpot: () => arp([587, 880, 1175, 1479], 0.063),
+  runway: () => arp([294, 440, 587, 880], 0.1),
+  tally: () => arp([880, 1175, 880, 1319], 0.065),
+  cannon: () => {
+    puff(1800, 230, 0.31, { vol: 0.22 })
+    tone(205, 52, 0.36, { type: 'sawtooth', lp: 680, vol: 0.14 })
+  },
+  clang: () => tone(480, 237, 0.11, { type: 'triangle', vol: 0.1 }),
+  parry: () => {
+    tone(1150, 770, 0.21, { type: 'triangle', vol: 0.22 })
+    puff(6200, 1400, 0.07)
+  },
+  fork: () => {
+    tone(200, 340, 0.53, { type: 'triangle', vol: 0.26 })
+    tone(260, 430, 0.46, { type: 'triangle', vol: 0.18, delay: 0.12 })
+  },
+  branch: () => puff(100, 2500, 0.52, { vol: 0.21, q: 0.65 }),
+  unlock: () => {
+    tone(1050, 350, 0.07, { vol: 0.15 })
+    tone(1370, 1410, 0.13, { type: 'sine', delay: 0.07 })
+  },
+  breakout: () => {
+    puff(260, 80, 0.72, { type: 'lowpass', vol: 0.5 })
+    arp([392, 587, 784, 988], 0.09)
+  },
   tier: () => arp([523, 659, 784, 1047], 0.07),
   boss: () => {
     tone(110, 80, 0.7, { type: 'sawtooth', vol: 0.14, lp: 600, att: 0.08 })
@@ -152,4 +182,54 @@ export function play(type) {
     last[type] = now
     sounds[type]()
   } catch (e) {}
+}
+
+// Feed one bar ahead of the audio clock. Changes are quantized so a fork or a
+// boss can replace the arrangement without interrupting the beat.
+let bus,
+  origin,
+  next = 0,
+  index = 0,
+  theme,
+  broken = false
+export function sleep() {
+  silence()
+  if (ctx?.state === 'running') ctx.suspend().catch(() => {})
+}
+export function silence() {
+  if (!bus) return
+  const old = bus
+  old.gain.setTargetAtTime(0, ctx.currentTime, 0.018)
+  setTimeout(() => old.disconnect(), 130)
+  bus = null
+}
+export function soundtrack(mode, biome) {
+  if (!ctx || ctx.state !== 'running' || broken) return
+  const now = ctx.currentTime
+  if (!bus) {
+    bus = ctx.createGain()
+    bus.gain.value = mode === 'intro' ? 0.95 : 0.36
+    bus.connect(ctx.destination)
+    theme = mode
+    origin = next = now + 0.025
+    index = 0
+  }
+  const position = Math.max(0, now - origin)
+  if (now + 0.24 < next) return position
+  if (theme !== mode) {
+    theme = mode
+    index = 0
+  }
+  if (mode === 'intro' && index >= 16) return position
+  next = Math.max(now + 0.005, next)
+  try {
+    bar(ctx, bus, next, index++, mode, biome)
+    next += 1.875
+    return position
+  } catch (error) {
+    // Lack of a Web Audio feature must never freeze the game loop.
+    console.warn('Musik nicht verfügbar', error)
+    broken = true
+    silence()
+  }
 }

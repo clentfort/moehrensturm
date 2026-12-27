@@ -2,7 +2,10 @@ import { create, step, steer, tap, tier, TIERS } from './engine.js'
 import { renderer, title, aimedLane } from './scene.js'
 import { compact, units } from './format.js'
 import { logo } from './logo.js'
-import { play, unlock } from './audio.js'
+import { play, unlock, soundtrack, silence, sleep } from './audio.js'
+import { cinema } from './cinema.js'
+import { weather } from './expedition.js'
+import { record, openBook } from './journal.js'
 
 const $ = (selector) => document.querySelector(selector)
 const frame = $('#frame'),
@@ -11,6 +14,9 @@ const frame = $('#frame'),
 const sound = $('#sound'),
   start = $('#start'),
   pause = $('#pause')
+const music = $('#music'),
+  journal = $('#journal'),
+  timeline = $('#timeline')
 const key = 'moehrensturm.v1'
 let saved,
   persistent = true
@@ -21,7 +27,18 @@ try {
 }
 let state = saved?.game || create(),
   enabled = saved?.sound ?? true
+state.exponent ??= 0
 let mode = !saved?.game ? 'title' : state.phase === 'dead' ? 'dead' : 'paused'
+let musical = saved?.music ?? enabled,
+  seen = saved?.seen ?? false
+const book = saved?.book || {}
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const narration = $('#narration')
+let movieTime = 0,
+  backTo,
+  launch = false,
+  movieStart,
+  useClock
 let height,
   top,
   bottom,
@@ -36,7 +53,12 @@ let pointer = null,
 const dt = 1 / 60
 function save() {
   try {
-    localStorage.setItem(key, JSON.stringify({ game: mode === 'title' ? null : state, sound: enabled }))
+    const page = mode === 'intro' ? backTo : mode
+    record(book, state)
+    localStorage.setItem(
+      key,
+      JSON.stringify({ game: page === 'title' ? null : state, sound: enabled, music: musical, seen, book }),
+    )
     persistent = true
   } catch {
     persistent = false
@@ -48,7 +70,8 @@ function fx(type) {
 function refresh() {
   frame.dataset.mode = mode
   sound.setAttribute('aria-pressed', String(enabled))
-  if (mode === 'play' || mode === 'title') return
+  music.setAttribute('aria-pressed', String(musical))
+  if (mode === 'play' || mode === 'title' || mode === 'intro') return
   const dead = mode === 'dead',
     rank = tier(state.power)
   $('h2').textContent = dead ? 'Plattgematscht!' : 'Pause'
@@ -78,9 +101,40 @@ function resize() {
   ctx.imageSmoothingEnabled = false
   draw(0)
 }
+function startFilm(andPlay = false) {
+  if (mode === 'play' || mode === 'intro') return
+  if (musical || enabled) unlock()
+  backTo = mode
+  launch = andPlay
+  mode = 'intro'
+  movieTime = 0
+  restart = 0
+  silence()
+  refresh()
+  draw(0)
+  useClock = musical
+  movieStart = last = performance.now()
+}
+function finishFilm() {
+  if (mode !== 'intro') return
+  silence()
+  mode = backTo
+  seen = true
+  narration.textContent = ''
+  if (launch) begin()
+  else {
+    save()
+    refresh()
+    draw(0)
+  }
+}
 function begin() {
   if (mode === 'play') return
-  if (enabled) unlock()
+  if (!seen && mode !== 'dead' && !reduced.matches) {
+    startFilm(true)
+    return
+  }
+  if (enabled || musical) unlock()
   if (mode === 'dead') {
     const elapsed = state.elapsed
     state = create(Math.floor(1 + Math.random() * 1e9))
@@ -96,7 +150,8 @@ function begin() {
   fx('start')
 }
 function hold() {
-  if (mode === 'title' || mode === 'paused') return
+  silence()
+  if (mode === 'title' || mode === 'paused' || mode === 'intro') return
   if (mode === 'play') {
     mode = 'paused'
     pointer = null
@@ -133,6 +188,19 @@ canvas.addEventListener('lostpointercapture', () => {
   pointer = null
 })
 canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+$('#replay').onclick = () => startFilm(false)
+$('#skip').onclick = finishFilm
+$('#book').onclick = () => {
+  restart = 0
+  record(book, state)
+  openBook(book)
+}
+music.onclick = () => {
+  musical = !musical
+  if (musical) unlock()
+  save()
+  refresh()
+}
 start.onclick = begin
 pause.onclick = hold
 sound.onclick = () => {
@@ -145,7 +213,14 @@ sound.onclick = () => {
   refresh()
 }
 window.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.ctrlKey || e.altKey || e.metaKey || journal.open) return
+  if (mode === 'intro') {
+    if (!e.repeat && ['Escape', 'Enter', ' '].includes(e.key)) {
+      e.preventDefault()
+      finishFilm()
+    }
+    return
+  }
   if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
     if (!e.repeat) mode === 'play' ? hold() : mode === 'paused' && begin()
     return
@@ -164,29 +239,68 @@ window.addEventListener('keydown', (e) => {
     if (relative % 2 === 0) steer(state, state.target + relative - 1)
   }
 })
+function background() {
+  if (mode === 'intro') {
+    mode = backTo
+    narration.textContent = ''
+    refresh()
+    draw(0)
+  }
+  hold()
+  sleep()
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) hold()
+  if (document.hidden) background()
   last = 0
 })
-window.addEventListener('pagehide', hold)
+window.addEventListener('pagehide', background)
 function draw(delta) {
-  if (mode === 'title') title(ctx, height, time, top, bottom)
+  if (mode === 'intro') {
+    const caption = cinema(ctx, movieTime, 384, height, reduced.matches)
+    if (narration.textContent !== caption) narration.textContent = caption
+    timeline.style.transform = `scaleX(${movieTime / 30})`
+  } else if (mode === 'title') title(ctx, height, time, top, bottom)
   else scene.draw(state, height, time, delta, top, bottom)
 }
 function frameTick(now) {
   const delta = last ? Math.max(0, Math.min(0.2, (now - last) / 1000)) : 0
   last = now
-  if (mode === 'play' || mode === 'title') {
+  if (document.hidden) {
+    last = 0
+    requestAnimationFrame(frameTick)
+    return
+  }
+  if (mode === 'intro') {
+    // Follow Web Audio, but never block the movie on a denied audio session.
+    const clock = useClock ? soundtrack('intro', 0) : undefined
+    if (clock !== undefined) {
+      movieTime = clock
+      movieStart = now - clock * 1000
+    } else if (!useClock || now - movieStart > 500) {
+      if (useClock) {
+        silence()
+        useClock = false
+        movieStart = now - movieTime * 1000
+      }
+      movieTime = Math.max(0, (now - movieStart) / 1000)
+    }
+    if (movieTime >= 30) finishFilm()
+    else draw(delta)
+  } else if (mode === 'play' || mode === 'title') {
     time += delta
     if (mode === 'play') {
+      if (musical) soundtrack(state.boss ? 'boss' : state.convoy ? 'rush' : 'run', weather(state))
       pending += delta
       while (pending >= dt && mode === 'play') {
         pending -= dt
         for (const e of step(state, dt)) {
+          const medal = record(book, state, e)
+          if (medal) scene.award(medal)
           scene.event(state, height, top, bottom, e)
           fx(e.type)
           if (e.type === 'dead') {
             pointer = null
+            silence()
             mode = 'dead'
             restart = 5
             save()
@@ -202,8 +316,10 @@ function frameTick(now) {
     }
     draw(delta)
   } else if (mode === 'dead' && restart > 0) {
+    const previous = Math.ceil(restart)
     restart -= delta
-    $('#caption').textContent = `Nächster Versuch in ${Math.ceil(restart)} …`
+    if (previous !== Math.ceil(restart) && restart > 0)
+      $('#caption').textContent = `Nächster Versuch in ${Math.ceil(restart)} …`
     if (restart <= 0) begin()
   }
   requestAnimationFrame(frameTick)

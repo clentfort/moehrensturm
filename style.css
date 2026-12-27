@@ -20,7 +20,7 @@ body {
   overflow: hidden;
   font-family: Jersey, monospace;
   color: #fff4cf;
-  touch-action: none;
+  touch-action: pinch-zoom;
 }
 #frame {
   position: relative;
@@ -205,4 +205,156 @@ h2 {
 #frame:not([data-mode='play']) #pause,
 #frame[data-mode='title'] #card {
   display: none;
+}
+#book {
+  left: 3.5cqw;
+}
+#replay {
+  left: 17.2cqw;
+}
+#music {
+  right: 17.2cqw;
+}
+#music[aria-pressed='false']::after {
+  content: '';
+  position: absolute;
+  inset: 47% 10%;
+  background: #ff7562;
+  box-shadow: 0 0.45cqw #37213b;
+  transform: rotate(-45deg);
+}
+#frame:is([data-mode='play'], [data-mode='intro']) :is(#replay, #music, #book),
+#frame[data-mode='intro'] :is(#card, #sound, #action),
+#frame[data-mode='intro']::after,
+#frame:not([data-mode='intro']) :is(#skip, #timeline) {
+  display: none;
+}
+#skip {
+  position: absolute;
+  right: 4cqw;
+  top: calc(3cqw + var(--top));
+  background: #1b112cc9;
+  font-size: 5.7cqw;
+  line-height: 1;
+  padding: 2.5cqw 3.4cqw;
+  border: 2px solid #fff4cf66;
+  box-shadow: 0 3px #20152c77;
+  border-radius: 1cqw;
+}
+#timeline {
+  position: absolute;
+  bottom: var(--bottom);
+  height: 3px;
+  left: 0;
+  background: #ffca44;
+  right: 0;
+  transform-origin: left;
+}
+#journal {
+  padding: 5cqw;
+  width: 90cqw;
+  max-width: none;
+  max-height: 92dvh;
+  background: #34254a;
+  color: inherit;
+  border: 1cqw solid #81619a;
+  box-shadow:
+    0 0 0 1cqw #180f24,
+    0 1.8cqw 0 1cqw #180f24;
+  font-size: 5.25cqw;
+  line-height: 1;
+  touch-action: pan-y;
+}
+#journal::backdrop {
+  background: #160e27cd;
+}
+#journal h2 {
+  margin-bottom: 1.6cqw;
+}
+#close {
+  position: absolute;
+  right: 3.5cqw;
+  top: 4.5cqw;
+  font-size: 10cqw;
+  width: 11cqw;
+  height: 11cqw;
+  background: #513a68;
+}
+#records {
+  color: #a7efe2;
+  margin-bottom: 4cqw;
+}
+#bestiary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1.9cqw;
+}
+#bestiary button {
+  background: #211834;
+  min-height: 17cqw;
+  box-shadow: 0 0 0 0.45cqw #644f77;
+  position: relative;
+  font-size: 10cqw;
+  color: #b29cce;
+}
+#bestiary button[aria-pressed='true'] {
+  box-shadow: 0 0 0 0.7cqw #ffd757;
+  background: #81464d;
+}
+#bestiary canvas {
+  width: 15.5cqw;
+  image-rendering: pixelated;
+}
+#entry {
+  display: flex;
+  align-items: center;
+  gap: 3.5cqw;
+  min-height: 31cqw;
+  margin: 3.5cqw 0;
+  border-bottom: 0.55cqw solid #644f77;
+  padding-bottom: 2cqw;
+}
+#entry canvas {
+  width: 24cqw;
+  image-rendering: pixelated;
+}
+#entry h3 {
+  font-weight: 400;
+  margin: 0 0 1cqw;
+  color: #ffdc6b;
+  font-size: 7.3cqw;
+}
+#medals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.5cqw;
+  color: #bbaac6;
+}
+#medals b {
+  font-weight: 400;
+  color: #ffe580;
+}
+#medals small {
+  display: block;
+  color: #bbaac6;
+  font-size: 4.3cqw;
+  line-height: 1.25;
+}
+@container (aspect-ratio > 0.53) {
+  #frame[data-mode='title'] h1 {
+    width: 83%;
+    left: 8.5%;
+    top: calc(19.6% + var(--top) * 0.6);
+  }
+}
+
+#game {
+  touch-action: none;
+}
+#narration {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

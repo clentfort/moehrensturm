@@ -2,19 +2,16 @@
 <html lang="de">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#211735" />
     <meta
       name="description"
-      content="Ein Hase, drei Spuren und ein endloser Strom Schleim. Ein Arcade-Spiel für den Browser."
+      content="Ein Hase, drei Spuren und eine Armee auf der Jagd nach der letzten Möhre. Ein Arcade-Spiel für den Browser."
     />
     <title>Möhrensturm</title>
     <link rel="preload" as="font" href="./jersey.woff2" type="font/woff2" crossorigin />
     <link rel="icon" href="./carrot.svg" />
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./style.css?v=4" />
   </head>
   <body>
     <main id="frame" data-mode="title">
@@ -24,17 +21,40 @@
         role="img"
       ></canvas>
       <h1 aria-label="Möhrensturm"><canvas id="logo" width="124" height="59"></canvas></h1>
+      <button id="book" class="square" aria-label="Feldbuch" title="Feldbuch">
+        <svg viewBox="0 0 16 16">
+          <path d="M1 2h5v1h1v1h2V3h1V2h5v11h-5v1H9v1H7v-1H6v-1H1Z" />
+          <path fill="#77415c" d="M7 5h2v8H7zM2 5h4v1H2zm0 3h4v1H2zm8-3h4v1h-4zm0 3h4v1h-4z" />
+        </svg>
+      </button>
+      <button id="replay" class="square" aria-label="Intro ansehen" title="Intro ansehen">
+        <svg viewBox="0 0 16 16">
+          <path d="M1 2h14v12H1z" />
+          <path
+            fill="#38273e"
+            d="M2 3h2v2H2zm0 4h2v2H2zm0 4h2v2H2zm10-8h2v2h-2zm0 4h2v2h-2zm0 4h2v2h-2zM6 5h1v1h2v1h2v2H9v1H7v1H6z"
+          />
+        </svg>
+      </button>
+      <button id="music" class="square" aria-label="Musik" title="Musik" aria-pressed="true">
+        <svg viewBox="0 0 16 16">
+          <path d="M4 3h4V2h4V1h3v11h-1v1h-3v-1h-1v-2h1V9h2V5H9v1H6v8H5v1H2v-1H1v-2h1v-1h2z" />
+        </svg>
+      </button>
+      <button id="skip">Überspringen »</button>
+      <div id="narration" aria-live="polite"></div>
+      <div id="timeline"></div>
       <button id="pause" class="square" aria-label="Pause">
         <svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zm6 0h4v12H9z" /></svg>
       </button>
-      <button id="sound" class="square" aria-label="Ton" aria-pressed="true">
+      <button id="sound" class="square" aria-label="Effekte" title="Effekte" aria-pressed="true">
         <svg viewBox="0 0 16 16">
           <path d="M1 6h3V5h1V4h1V3h1V2h2v12H7v-1H6v-1H5v-1H4v-1H1z" />
           <path class="on" d="M10 6h2v4h-2zm2-3h2v2h-2zm2 2h2v6h-2zm-2 6h2v2h-2z" />
           <path class="off" d="M10 5h2v2h-2zm4 0h2v2h-2zm-2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2z" />
         </svg>
       </button>
-      <div id="card">
+      <div id="card" aria-live="polite">
         <h2></h2>
         <div id="stats"></div>
         <div id="instructions"></div>
@@ -45,9 +65,47 @@
           <svg viewBox="0 0 12 14"><path d="M0 0h2v1h2v1h2v2h2v1h2v1h2v2h-2v1H8v1H6v2H4v1H2v1H0z" /></svg
           ><span>Los geht’s</span>
         </button>
-        <div id="caption">Tippen oder ziehen zum Steuern</div>
+        <div id="caption" aria-live="polite">Tippen oder ziehen zum Steuern</div>
       </div>
+      <dialog id="journal" aria-labelledby="jh">
+        <button id="close" aria-label="Schließen">×</button>
+        <h2 id="jh">Feldbuch</h2>
+        <div id="records"></div>
+        <div id="bestiary"></div>
+        <div id="entry">
+          <canvas width="96" height="96"></canvas>
+          <div>
+            <h3></h3>
+            <span></span>
+          </div>
+        </div>
+        <div id="medals"></div>
+      </dialog>
     </main>
-    <script type="module" src="./main.js"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "./audio.js": "./audio.js?v=4",
+          "./battalion.js": "./battalion.js?v=4",
+          "./cinema.js": "./cinema.js?v=4",
+          "./crossroads.js": "./crossroads.js?v=4",
+          "./engine.js": "./engine.js?v=4",
+          "./expedition.js": "./expedition.js?v=4",
+          "./film.js": "./film.js?v=4",
+          "./format.js": "./format.js?v=4",
+          "./hud.js": "./hud.js?v=4",
+          "./journal.js": "./journal.js?v=4",
+          "./logo.js": "./logo.js?v=4",
+          "./peril.js": "./peril.js?v=4",
+          "./scene.js": "./scene.js?v=4",
+          "./score.js": "./score.js?v=4",
+          "./sprites.js": "./sprites.js?v=4",
+          "./storm.js": "./storm.js?v=4",
+          "./weapons.js": "./weapons.js?v=4",
+          "./world.js": "./world.js?v=4"
+        }
+      }
+    </script>
+    <script type="module" src="./main.js?v=4"></script>
   </body>
 </html>
